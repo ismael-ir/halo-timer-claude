@@ -227,7 +227,7 @@ function details(w) {
 function render() {
   const keep = $('main')?.scrollTop || 0;
   const w = S.draft, timer = S.tab === 'timer';
-  $('#app').innerHTML = `<header><div class="brandbar"><img class="brand" src="logo.svg" alt="HALO"></div><div class="bar">
+  $('#view').innerHTML = `<header><div class="bar">
     <div class="side"><button id="settings" aria-label="Ajustes">${icon('gear')}</button></div>
     <div class="seg"><button data-tab="timer" class="${timer ? 'on' : ''}" aria-label="Temporizador">${icon('timer')}</button>
     <button data-tab="list" class="${timer ? '' : 'on'}" aria-label="Entrenamientos">${icon('list')}</button></div>
@@ -337,10 +337,16 @@ function toCustom(w) {
   return { type: 'custom', id: w.id, name: w.name, notes: w.notes, intervals: build(w, S.settings).map(({ kind, secs, name, desc, img }) => ({ kind, secs, name, desc, img })) };
 }
 function saveDraft(w) {
-  ask('Nombre del entrenamiento', w.name || `Entrenamiento ${S.workouts.length + 1}`, name => {
-    S.draft = { ...clone(w), id: uid(), name: name || 'Sin nombre' };
-    S.workouts.push(clone(S.draft));
-    persist(); render(); toast('Entrenamiento guardado');
+  ask('Nombre del entrenamiento', w.name || `Entrenamiento ${S.workouts.length + 1}`, typed => {
+    const name = typed || 'Sin nombre', same = x => x.name.trim().toLowerCase() === name.toLowerCase();
+    const n = S.workouts.findIndex(same);
+    const store = () => {
+      S.draft = { ...clone(w), id: n < 0 ? uid() : S.workouts[n].id || uid(), name };
+      if (n < 0) S.workouts.push(clone(S.draft)); else S.workouts[n] = clone(S.draft);
+      persist(); render(); toast('Entrenamiento guardado');
+    };
+    if (n < 0) return store();
+    menu(`Ya existe «${S.workouts[n].name}»`, [['Sobrescribir', store, 'danger'], ['Cancelar', () => {}, 'alt']]);
   });
 }
 function newWorkout(custom) {
@@ -587,7 +593,7 @@ function drawTimer() {
   el.style.setProperty('--c', COLORS[i.kind]);
   const simple = T.w.type === 'simple';
   const big = !simple ? `${T.i + 1}/${T.q.length}`
-    : `${i.cycle}/${T.w.cycles}` + (T.w.sets > 1 ? ` • ${i.set}/${T.w.sets}` : '');
+    : (T.w.sets > 1 ? `${i.set}/${T.w.sets} • ` : '') + `${i.cycle}/${T.w.cycles}`;
   const extra = (i.desc ? `<div>${esc(i.desc)}</div>` : '') + (IMG[i.img] ? `<img src="${IMG[i.img]}" alt="">` : '');
   el.innerHTML = `<div class="prog"><i class="next" id="pn"></i><i id="pd"></i></div>
     <div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
@@ -693,11 +699,25 @@ document.addEventListener('visibilitychange', () => {
   else { unlockAudio(); keepAwake(); tick(); schedule(); }
 });
 document.body.insertAdjacentHTML('beforeend', '<div id="rotate"><img src="logo-claro.svg" alt="HALO"><p>Gira el iPhone a vertical para configurar</p></div>');
+function realign() {
+  if (document.activeElement?.matches('input,textarea')) return;
+  window.scrollTo(0, 0); document.documentElement.scrollTop = document.body.scrollTop = 0;
+}
+function realignSoon() { [0, 100, 350, 700].forEach(ms => setTimeout(realign, ms)); }
+['resize', 'orientationchange', 'scroll', 'pageshow'].forEach(e => window.addEventListener(e, realignSoon));
+window.visualViewport?.addEventListener('resize', realignSoon);
+document.addEventListener('focusout', realignSoon);
+window.matchMedia('(orientation: portrait)').addEventListener('change', () => {
+  document.activeElement?.blur(); realignSoon();
+  /* fuerza a WebKit a recalcular las zonas táctiles */
+  setTimeout(() => { document.body.style.display = 'none'; void document.body.offsetHeight; document.body.style.display = ''; realign(); }, 400);
+});
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#overlay').hidden) closeSheet();
 });
 
 history.replaceState(null, '');
+$('#app').innerHTML = '<div class="brandbar"><img class="brand" src="logo.svg" alt="HALO"></div><div id="view"></div>';
 render();
 loadImages().then(render);
 navigator.storage?.persist?.();
