@@ -1,0 +1,633 @@
+'use strict';
+const { KINDS, build, total } = Core;
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const COLORS = { prepare: '#8F6210', work: '#AE432C', rest: '#4C7547', setrest: '#725384', cooldown: '#2D6870' };
+
+/* ---------- Iconos (dibujo propio) ---------- */
+const P = {
+  gear: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 13V9M9 2h6"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>', back: '<path d="M15 5l-7 7 7 7"/>',
+  up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
+  pause: '<path d="M8 5v14M16 5v14" stroke-width="3.5"/>', play: '<path d="M7 4l13 8-13 8z" fill="currentColor"/>',
+  prev: '<path d="M6 5v14M19 5l-10 7 10 7z" fill="currentColor"/>', next: '<path d="M18 5v14M5 5l10 7-10 7z" fill="currentColor"/>',
+  reset: '<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4l3 2"/>',
+  loop: '<path d="M4 11V8h15l-3-3M20 13v3H5l3 3"/>',
+  sets: '<path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4M12 8v4l3 2"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="M12 8l-1 6 4 3 1 5M11 14l-3 8M12 8l-4 3v3M12 9l3 3h3"/>',
+  dumbbell: '<path d="M6 6l12 12M3 9l6-6M2 6l4-4M15 21l6-6M18 22l4-4"/>',
+  stretch: '<circle cx="12" cy="4" r="2"/><path d="M3 9h18M12 9v6M12 15l-3 7M12 15l3 7"/>',
+  chair: '<path d="M7 11V4h10v7M4 11v6h16v-6M4 14h16M7 17v3M17 17v3"/>',
+  sofa: '<path d="M5 11V6h14v5M3 11v7h18v-7h-3v3H6v-3zM6 18v2M18 18v2"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M5 18l5-5 3 3 3-3 3 3"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>'
+};
+const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+
+/* ---------- Estado ---------- */
+const FACTORY = { type: 'simple', prepare: 10, work: 20, rest: 10, cycles: 8, sets: 1, setRest: 0, cooldown: 0,
+  workDesc: '', restDesc: '', workImg: '', restImg: '' };
+const SETTINGS = { customByDefault: false, mmss: false, skipLastRest: true, skipRestBeforeSetRest: true,
+  sound: true, countdown: 3, voice: false, vibrate: true, overSilent: false,
+  keepAwake: true, pauseOnHide: false, showList: true, tapAction: 'ask' };
+const KEY = 'halo-timer-v1';
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/* Valida datos guardados o importados: nunca se confía en su forma. */
+const int = (v, min, max, d) => Number.isFinite(+v) ? Math.min(max, Math.max(min, Math.round(+v))) : d;
+const str = v => typeof v === 'string' ? v.slice(0, 200) : '';
+const imgId = v => typeof v === 'string' && /^[a-z0-9]{1,30}$/.test(v) ? v : '';
+const RANGE = { prepare: [0, 5999], work: [1, 5999], rest: [0, 5999], cycles: [1, 99], sets: [1, 99], setRest: [0, 5999], cooldown: [0, 5999] };
+function cleanWorkout(w) {
+  w = w || {};
+  const base = { id: imgId(w.id), name: str(w.name) };
+  if (w.type === 'custom') {
+    return { ...base, type: 'custom', intervals: (Array.isArray(w.intervals) ? w.intervals : []).slice(0, 500).map(i => ({
+      kind: Object.hasOwn(KINDS, i?.kind) ? i.kind : 'work', secs: int(i?.secs, 1, 5999, 20),
+      name: str(i?.name), desc: str(i?.desc), img: imgId(i?.img) })) };
+  }
+  const out = { ...base, type: 'simple' };
+  for (const k in RANGE) out[k] = int(w[k], ...RANGE[k], FACTORY[k]);
+  out.workDesc = str(w.workDesc); out.restDesc = str(w.restDesc);
+  out.workImg = imgId(w.workImg); out.restImg = imgId(w.restImg);
+  return out;
+}
+function cleanSettings(s) {
+  const out = { ...SETTINGS };
+  for (const k in SETTINGS) if (typeof s?.[k] === typeof SETTINGS[k]) out[k] = s[k];
+  out.countdown = int(out.countdown, 0, 10, 3);
+  if (!['ask', 'start', 'edit'].includes(out.tapAction)) out.tapAction = 'ask';
+  return out;
+}
+
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+const S = {
+  settings: cleanSettings(saved.settings),
+  defaults: cleanWorkout(saved.defaults || FACTORY),
+  draft: cleanWorkout(saved.draft || saved.defaults || FACTORY),
+  workouts: (Array.isArray(saved.workouts) ? saved.workouts : []).map(cleanWorkout),
+  tab: 'timer'
+};
+function persist() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ settings: S.settings, defaults: S.defaults, draft: S.draft, workouts: S.workouts }));
+  } catch (e) { toast('No se pudo guardar: almacenamiento lleno o bloqueado.'); }
+}
+
+/* ---------- Imágenes (IndexedDB) ---------- */
+const IMG = {};
+const db = new Promise((ok, ko) => {
+  const r = indexedDB.open('halo-images', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('img');
+  r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+});
+const safeData = v => typeof v === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
+async function putImage(data) {
+  const id = uid(); IMG[id] = data;
+  try { (await db).transaction('img', 'readwrite').objectStore('img').put(data, id); } catch (e) { toast('La imagen no se podrá conservar.'); }
+  return id;
+}
+async function loadImages() {
+  try {
+    const store = (await db).transaction('img').objectStore('img');
+    await new Promise(ok => {
+      const r = store.openCursor();
+      r.onsuccess = () => { const c = r.result; if (!c) return ok(); IMG[c.key] = c.value; c.continue(); };
+      r.onerror = ok;
+    });
+  } catch (e) {}
+}
+function pickFile(accept, cb) {
+  const f = document.createElement('input');
+  f.type = 'file'; f.accept = accept;
+  f.onchange = () => f.files[0] && cb(f.files[0]);
+  f.click();
+}
+function readImage(file, cb) {
+  const fr = new FileReader();
+  if (file.type === 'image/gif') {
+    if (file.size > 4e6) return toast('El GIF supera los 4 MB.');
+    fr.onload = () => putImage(fr.result).then(cb);
+  } else {
+    fr.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 900 / Math.max(im.width, im.height));
+        const c = document.createElement('canvas');
+        c.width = im.width * k; c.height = im.height * k;
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        putImage(c.toDataURL('image/jpeg', .85)).then(cb);
+      };
+      im.onerror = () => toast('No se pudo leer la imagen.');
+      im.src = fr.result;
+    };
+  }
+  fr.readAsDataURL(file);
+}
+
+/* ---------- Formato ---------- */
+const clock = s => {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60, z = n => String(n).padStart(2, '0');
+  return (h ? h + ':' : '') + z(m) + ':' + z(x);
+};
+const val = s => S.settings.mmss ? clock(s) : String(s);
+const dur = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+const count = n => `${n} ${n === 1 ? 'intervalo' : 'intervalos'}`;
+const summary = w => { const q = build(w, S.settings); return `${dur(total(q))} • ${count(q.length)}`; };
+const label = i => i.name || KINDS[i.kind];
+function parseTime(t) {
+  const p = String(t).trim().split(':').map(Number);
+  if (!p.length || p.some(n => !Number.isFinite(n))) return null;
+  return p.reduce((a, n) => a * 60 + n, 0);
+}
+
+/* ---------- Diálogos ---------- */
+let onClose = null;
+function sheet(title, html, bind) {
+  const o = $('#overlay');
+  o.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="head"><span>${esc(title)}</span>
+    <button data-x aria-label="Cerrar">${icon('close')}</button></div><div class="body">${html}</div></div>`;
+  o.hidden = false;
+  $('[data-x]', o).onclick = closeSheet;
+  bind && bind($('.body', o));
+}
+function closeSheet() { $('#overlay').hidden = true; const f = onClose; onClose = null; f && f(); }
+function menu(title, items) {
+  sheet(title, items.map((it, n) => `<button class="btn ${it[2] || ''}" data-n="${n}">${esc(it[0])}</button>`).join(''), b => {
+    b.onclick = e => { const t = e.target.closest('[data-n]'); if (t) { closeSheet(); items[t.dataset.n][1](); } };
+  });
+}
+function ask(title, value, ok) {
+  sheet(title, `<form><input class="name" value="${esc(value)}" maxlength="80" aria-label="${esc(title)}"><button class="btn">Aceptar</button></form>`, b => {
+    const i = $('input', b); i.focus(); i.select();
+    $('form', b).onsubmit = e => { e.preventDefault(); closeSheet(); ok(i.value.trim()); };
+  });
+}
+let toastT;
+function toast(msg) {
+  let t = $('#toast');
+  if (!t) {
+    t = document.body.appendChild(document.createElement('div')); t.id = 'toast'; t.setAttribute('role', 'status');
+    t.style.cssText = 'position:fixed;left:16px;right:16px;bottom:100px;z-index:30;background:#233521;color:#fff;padding:12px;border-radius:12px;text-align:center';
+  }
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600);
+}
+
+/* ---------- Pantalla principal ---------- */
+function stepper(key, value, isTime, label_) {
+  return `<div class="step"><button class="round" data-step="${key}" data-d="-1" aria-label="Restar ${label_}">${icon('minus')}</button>
+    <button class="val" data-type="${key}" aria-label="${label_}: ${value}">${isTime ? val(value) : value}</button>
+    <button class="round" data-step="${key}" data-d="1" aria-label="Sumar ${label_}">${icon('plus')}</button></div>`;
+}
+function imgButton(key, id) {
+  return `<button class="imgbtn" data-img="${key}" aria-label="Imagen">${IMG[id] ? `<img class="thumb" src="${IMG[id]}" alt="">` : icon('image')}</button>`;
+}
+function simpleHTML(w) {
+  const row = (key, title, icons, isTime = true, descKey, imgKey) => `<section class="row"><div class="ico">${icons.map(icon).join('')}</div>
+    <div><h2>${title}</h2>${descKey ? `<input class="desc" data-desc="${descKey}" value="${esc(w[descKey])}" placeholder="Añadir descripción" maxlength="200">` : ''}
+    ${stepper(key, w[key], isTime, title)}</div>${imgKey ? imgButton(imgKey, w[imgKey]) : ''}</section>`;
+  return row('prepare', 'Preparación', ['walk']) +
+    row('work', 'Trabajo', ['dumbbell', 'timer'], true, 'workDesc', 'workImg') +
+    row('rest', 'Descanso', ['stretch', 'timer'], true, 'restDesc', 'restImg') +
+    row('cycles', 'Ciclos (trabajo y descanso)', ['loop'], false) +
+    row('sets', 'Series (repetir todo)', ['sets'], false) +
+    row('setRest', 'Descanso entre series', ['chair']) +
+    row('cooldown', 'Enfriamiento', ['sofa']);
+}
+function customHTML(w) {
+  return w.intervals.map((it, n) => `<section class="ci" style="--c:${COLORS[it.kind]}" data-n="${n}">
+    <div class="top"><b>${n + 1}.</b><select data-f="kind" aria-label="Tipo">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}"${k === it.kind ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    <button data-a="up" aria-label="Subir">${icon('up')}</button><button data-a="down" aria-label="Bajar">${icon('down')}</button>
+    <button data-a="img" aria-label="Imagen">${IMG[it.img] ? `<img class="thumb" src="${IMG[it.img]}" alt="">` : icon('image')}</button>
+    <button data-a="more" aria-label="Más opciones">${icon('more')}</button></div>
+    <input type="text" data-f="name" value="${esc(it.name)}" placeholder="Nombre (opcional)" maxlength="80">
+    <input type="text" data-f="desc" value="${esc(it.desc)}" placeholder="Añadir descripción" maxlength="200">
+    ${stepper('i' + n, it.secs, true, 'segundos')}</section>`).join('') +
+    '<button class="btn alt" data-a="add">Añadir intervalo</button>';
+}
+function listHTML() {
+  if (!S.workouts.length) return `<div class="empty">Aún no tienes entrenamientos guardados.<br>Pulsa <b>+</b> para crear el primero.</div>`;
+  return S.workouts.map((w, n) => `<div class="card"><button class="grow" data-open="${n}"><b>${esc(w.name || 'Sin nombre')}</b><small>${summary(w)}</small></button>
+    <button data-more="${n}" aria-label="Opciones">${icon('more')}</button></div>`).join('');
+}
+function render() {
+  const keep = $('main')?.scrollTop || 0;
+  const w = S.draft, timer = S.tab === 'timer';
+  $('#app').innerHTML = `<header><div class="bar">
+    <div class="side"><button id="settings" aria-label="Ajustes">${icon('gear')}</button></div>
+    <div class="seg"><button data-tab="timer" class="${timer ? 'on' : ''}" aria-label="Temporizador">${icon('timer')}</button>
+    <button data-tab="list" class="${timer ? '' : 'on'}" aria-label="Entrenamientos">${icon('list')}</button></div>
+    <div class="side r">${timer ? `<button id="preview" aria-label="Vista previa">${icon('eye')}</button>` : ''}<button id="add" aria-label="Nuevo o guardar">${icon('plus')}</button></div>
+    </div><div class="sum" id="sum">${timer ? summary(w) : 'Entrenamientos'}</div></header>
+    <main><div class="col">${!timer ? listHTML() :
+      (w.id ? `<div class="card"><div class="grow"><b>${esc(w.name || 'Sin nombre')}</b><small>Los cambios se guardan solos</small></div></div>` : '') +
+      (w.type === 'custom' ? customHTML(w) : simpleHTML(w))}
+    <img class="logo" src="logo.svg" alt="HALO"></div></main>
+    ${timer ? `<footer><button class="reset" id="reset" aria-label="Valores predeterminados">${icon('reset')}</button><button class="start" id="start">EMPEZAR</button></footer>` : ''}`;
+  $('main').scrollTop = keep;
+}
+/* Guarda el borrador y, si procede de un entrenamiento guardado, lo actualiza. */
+function changed(redraw = true) {
+  const n = S.workouts.findIndex(x => x.id && x.id === S.draft.id);
+  if (n >= 0) S.workouts[n] = clone(S.draft);
+  persist();
+  if (redraw) render(); else $('#sum').textContent = summary(S.draft);
+}
+function bump(key, d) {
+  const w = S.draft;
+  let v;
+  if (w.type === 'custom') {
+    const it = w.intervals[+key.slice(1)];
+    v = it.secs = int(it.secs + d, 1, 5999, 20);
+  } else v = w[key] = int(w[key] + d, ...RANGE[key], 0);
+  const b = $(`[data-type="${key}"]`);
+  b.textContent = (key === 'cycles' || key === 'sets') ? v : val(v);
+  changed(false);
+}
+function typeValue(key) {
+  const w = S.draft, custom = w.type === 'custom';
+  const cur = custom ? w.intervals[+key.slice(1)].secs : w[key];
+  const isTime = key !== 'cycles' && key !== 'sets';
+  ask(isTime ? 'Segundos o min:seg' : 'Número', isTime ? val(cur) : cur, t => {
+    const v = parseTime(t);
+    if (v === null) return toast('Valor no válido');
+    bump(key, v - cur);
+  });
+}
+function chooseImage(get, set) {
+  const pick = () => pickFile('image/*', f => readImage(f, id => { set(id); changed(); }));
+  if (!get()) return pick();
+  menu('Imagen', [['Cambiar imagen', pick], ['Quitar imagen', () => { set(''); changed(); }, 'danger']]);
+}
+
+/* Pulsación mantenida en + y − */
+let holdT, held = false;
+const stopHold = () => clearTimeout(holdT);
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-step]'); if (!b) return;
+  held = false; stopHold();
+  let n = 0;
+  const rep = () => { held = true; bump(b.dataset.step, +b.dataset.d * (++n > 15 ? 5 : 1)); holdT = setTimeout(rep, 110); };
+  holdT = setTimeout(rep, 450);
+});
+['pointerup', 'pointercancel', 'scroll'].forEach(t => document.addEventListener(t, stopHold, true));
+document.addEventListener('pointerout', e => { if (e.target.closest?.('[data-step]')) stopHold(); });
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-step]')) e.preventDefault(); });
+
+$('#app').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const d = t.dataset, w = S.draft;
+  if (d.step) { if (!held || e.detail === 0) bump(d.step, +d.d); held = false; return; }
+  if (d.type) return typeValue(d.type);
+  if (d.tab) { S.tab = d.tab; $('main').scrollTop = 0; return render(); }
+  if (d.img) return chooseImage(() => w[d.img], id => w[d.img] = id);
+  if (d.open) return openWorkout(+d.open);
+  if (d.more) return workoutMenu(+d.more);
+  if (t.id === 'settings') return showSettings();
+  if (t.id === 'preview') return showPreview();
+  if (t.id === 'add') return addMenu();
+  if (t.id === 'start') return startTimer(w);
+  if (t.id === 'reset') return menu('¿Restaurar los valores predeterminados?', [['Restaurar', () => { S.draft = clone(S.defaults); changed(); }], ['Cancelar', () => {}, 'alt']]);
+  if (d.a === 'add') { const last = w.intervals.at(-1); w.intervals.push({ kind: last?.kind === 'work' ? 'rest' : 'work', secs: last?.secs || 20, name: '', desc: '', img: '' }); return changed(); }
+  const card = t.closest('.ci'); if (!card) return;
+  const n = +card.dataset.n, a = w.intervals;
+  const swap = m => { if (m >= 0 && m < a.length) { [a[n], a[m]] = [a[m], a[n]]; changed(); } };
+  if (d.a === 'up') swap(n - 1);
+  if (d.a === 'down') swap(n + 1);
+  if (d.a === 'img') chooseImage(() => a[n].img, id => a[n].img = id);
+  if (d.a === 'more') menu(`Intervalo ${n + 1}`, [
+    ['Duplicar', () => { a.splice(n + 1, 0, clone(a[n])); changed(); }],
+    ['Eliminar', () => { a.splice(n, 1); changed(); }, 'danger']]);
+});
+$('#app').addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.desc) { S.draft[t.dataset.desc] = t.value; changed(false); }
+  if (t.dataset.f) {
+    S.draft.intervals[+t.closest('.ci').dataset.n][t.dataset.f] = t.value;
+    changed(t.dataset.f === 'kind');
+  }
+});
+
+/* ---------- Entrenamientos ---------- */
+function toCustom(w) {
+  return { type: 'custom', id: '', name: '', intervals: build(w, S.settings).map(({ kind, secs, name, desc, img }) => ({ kind, secs, name, desc, img })) };
+}
+function saveDraft(w) {
+  ask('Nombre del entrenamiento', w.name || `Entrenamiento ${S.workouts.length + 1}`, name => {
+    S.draft = { ...clone(w), id: uid(), name: name || 'Sin nombre' };
+    S.workouts.push(clone(S.draft));
+    persist(); render(); toast('Entrenamiento guardado');
+  });
+}
+function newWorkout(custom) {
+  const base = { ...clone(S.defaults), id: '', name: '' };
+  S.tab = 'timer';
+  S.draft = custom ? toCustom(base) : base;
+  persist(); render();
+}
+function addMenu() {
+  const items = [
+    ['Nuevo temporizador sencillo', () => newWorkout(false)],
+    ['Nuevo con intervalos personalizados', () => newWorkout(true)],
+    ['Importar desde archivo', importData, 'alt']];
+  if (S.settings.customByDefault) [items[0], items[1]] = [items[1], items[0]];
+  if (S.tab === 'timer') {
+    items.unshift([S.draft.id ? 'Guardar como copia' : 'Guardar este entrenamiento', () => saveDraft(S.draft)]);
+    if (S.draft.type === 'simple') items.push(['Personalizar estos intervalos', () => { S.draft = toCustom(S.draft); persist(); render(); }, 'alt']);
+  }
+  menu('Entrenamiento', items);
+}
+function editWorkout(n) { S.draft = clone(S.workouts[n]); S.tab = 'timer'; persist(); render(); $('main').scrollTop = 0; }
+function openWorkout(n) {
+  const a = S.settings.tapAction, w = S.workouts[n];
+  if (a === 'start') return startTimer(w);
+  if (a === 'edit') return editWorkout(n);
+  menu(w.name, [['Empezar', () => startTimer(w)], ['Editar', () => editWorkout(n), 'alt']]);
+}
+function workoutMenu(n) {
+  const w = S.workouts[n], a = S.workouts;
+  menu(w.name, [
+    ['Empezar', () => startTimer(w)],
+    ['Editar', () => editWorkout(n), 'alt'],
+    ['Cambiar nombre', () => ask('Nombre', w.name, v => { w.name = v || w.name; if (S.draft.id === w.id) S.draft.name = w.name; persist(); render(); }), 'alt'],
+    ['Duplicar', () => { a.splice(n + 1, 0, { ...clone(w), id: uid(), name: w.name + ' (copia)' }); persist(); render(); }, 'alt'],
+    ['Subir en la lista', () => { if (n) { [a[n - 1], a[n]] = [a[n], a[n - 1]]; persist(); render(); } }, 'alt'],
+    ['Compartir o exportar', () => exportData([w]), 'alt'],
+    ['Eliminar', () => menu(`¿Eliminar «${w.name}»?`, [['Eliminar', () => {
+      a.splice(n, 1); if (S.draft.id === w.id) S.draft.id = ''; persist(); render(); }, 'danger'], ['Cancelar', () => {}, 'alt']]), 'danger']]);
+}
+const imagesOf = w => w.type === 'custom' ? w.intervals.map(i => i.img) : [w.workImg, w.restImg];
+async function exportData(list) {
+  const images = {};
+  list.flatMap(imagesOf).forEach(id => { if (IMG[id]) images[id] = IMG[id]; });
+  const file = new File([JSON.stringify({ app: 'halo-timer', version: 1, workouts: list, images })], 'halo-entrenamientos.json', { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function importData() {
+  pickFile('.json,application/json', async f => {
+    try {
+      const data = JSON.parse(await f.text());
+      if (data.app !== 'halo-timer' || !Array.isArray(data.workouts)) throw 0;
+      const map = {};
+      for (const [old, v] of Object.entries(data.images || {})) if (safeData(v)) map[old] = await putImage(v);
+      for (const raw of data.workouts) {
+        const w = cleanWorkout(raw); w.id = uid();
+        if (w.type === 'custom') w.intervals.forEach(i => i.img = map[i.img] || '');
+        else { w.workImg = map[w.workImg] || ''; w.restImg = map[w.restImg] || ''; }
+        S.workouts.push(w);
+      }
+      S.tab = 'list'; persist(); render(); toast('Importado');
+    } catch (e) { toast('El archivo no es una copia válida de HALO.'); }
+  });
+}
+
+/* ---------- Vista previa ---------- */
+function showPreview() {
+  const w = S.draft, q = build(w, S.settings), all = total(q);
+  let html = `<div class="pv"><div style="margin-top:12px"><b>Total: ${dur(all)} • ${count(q.length)}</b>`;
+  for (const k in KINDS) {
+    const f = q.filter(i => i.kind === k);
+    if (f.length) html += `<br>${KINDS[k]}: ${dur(total(f))} • ${count(f.length)}`;
+  }
+  html += '</div>';
+  let left = all, mark = '';
+  q.forEach((i, n) => {
+    const m = i.cycle ? `${i.set}-${i.cycle}` : '';
+    if (m && m !== mark && i.kind !== 'setrest' && i.kind !== 'cooldown') {
+      html += `<p>${w.sets > 1 ? `Serie ${i.set} · ` : ''}Ciclo ${i.cycle}</p>`; mark = m;
+    }
+    html += `<p style="--c:${COLORS[i.kind]}">${n + 1}. ${esc(label(i))}: ${val(i.secs)} • ${clock(left)}</p>`;
+    left -= i.secs;
+  });
+  html += '<p>Final • 00:00</p></div>';
+  if (w.type === 'simple') html += '<p class="note">Para configurar cada intervalo por separado: botón + → «Personalizar estos intervalos».</p>';
+  sheet('Vista previa', html);
+}
+
+/* ---------- Ajustes ---------- */
+function showSettings() {
+  const s = S.settings;
+  const chk = (k, text) => `<label class="opt"><span>${text}</span><input type="checkbox" data-k="${k}"${s[k] ? ' checked' : ''}></label>`;
+  const sel = (k, text, opts) => `<label class="opt"><span>${text}</span><select data-k="${k}">${opts.map(([v, t]) => `<option value="${v}"${String(s[k]) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const group = (t, c) => `<div class="group">${t}</div><div class="list">${c}</div>`;
+  onClose = render;
+  sheet('Ajustes',
+    group('Temporizador',
+      '<button class="opt" style="width:100%" data-do="defaults"><span>Valores predeterminados</span><span>›</span></button>' +
+      chk('customByDefault', 'Usar intervalos personalizados por defecto') + chk('mmss', 'Tiempo en minutos y segundos') +
+      chk('skipLastRest', 'Omitir el último descanso antes del final') +
+      chk('skipRestBeforeSetRest', 'Omitir el último descanso de la serie antes del descanso entre series') +
+      sel('tapAction', 'Al tocar un entrenamiento', [['ask', 'Preguntar'], ['start', 'Empezar'], ['edit', 'Editar']])) +
+    group('Sonido y avisos',
+      chk('sound', 'Pitidos') + sel('countdown', 'Cuenta atrás sonora', [[0, 'No'], [3, '3 s'], [5, '5 s'], [10, '10 s']]) +
+      chk('voice', 'Indicaciones de voz') + (navigator.vibrate ? chk('vibrate', 'Vibración') : '') +
+      (navigator.audioSession ? chk('overSilent', 'Sonar en modo silencio (puede parar tu música)') : '')) +
+    group('Pantalla del temporizador',
+      chk('keepAwake', 'Mantener la pantalla encendida') + chk('pauseOnHide', 'Pausar al salir de la app o recibir una llamada') +
+      chk('showList', 'Mostrar la lista de intervalos')) +
+    group('Copia de seguridad',
+      '<button class="opt" style="width:100%" data-do="export"><span>Exportar mis entrenamientos</span><span>›</span></button>' +
+      '<button class="opt" style="width:100%" data-do="import"><span>Importar</span><span>›</span></button>') +
+    '<p class="note">Mantén la app en pantalla durante el entrenamiento: el móvil detiene los sonidos de las apps web en segundo plano o con la pantalla bloqueada. Al volver, el tiempo estará al día.</p>',
+    b => {
+      b.onchange = e => {
+        const k = e.target.dataset.k; if (!k) return;
+        s[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'countdown' ? +e.target.value : e.target.value;
+        persist();
+      };
+      b.onclick = e => {
+        const a = e.target.closest('[data-do]')?.dataset.do; if (!a) return;
+        closeSheet();
+        if (a === 'export') S.workouts.length ? exportData(S.workouts) : toast('No hay entrenamientos guardados.');
+        if (a === 'import') importData();
+        if (a === 'defaults') menu('Valores predeterminados', [
+          ['Usar el temporizador actual', () => {
+            if (S.draft.type !== 'simple') return toast('Solo con un temporizador sencillo.');
+            S.defaults = { ...clone(S.draft), id: '', name: '' }; persist(); toast('Guardado como predeterminado');
+          }],
+          ['Volver a los de fábrica', () => { S.defaults = cleanWorkout(FACTORY); persist(); toast('Restaurados'); }, 'alt']]);
+      };
+    });
+}
+
+/* ---------- Sonido, voz, vibración ---------- */
+let ac;
+function unlockAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = S.settings.overSilent ? 'playback' : 'ambient';
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state !== 'running') ac.resume();
+  } catch (e) {}
+}
+function beep(freq, length = .15, delay = 0) {
+  if (!S.settings.sound || !ac) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(.0001, t);
+  g.gain.exponentialRampToValueAtTime(.6, t + .01);
+  g.gain.exponentialRampToValueAtTime(.0001, t + length);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + length);
+}
+function say(text) {
+  if (!S.settings.voice || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'es-ES';
+  speechSynthesis.speak(u);
+}
+const buzz = p => S.settings.vibrate && navigator.vibrate?.(p);
+
+/* ---------- Temporizador ---------- */
+let T = null, wake = null;
+async function keepAwake() {
+  if (!S.settings.keepAwake || !navigator.wakeLock || !T || T.done || wake) return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (!T || T.done) return lock.release();
+    wake = lock; lock.addEventListener('release', () => { if (wake === lock) wake = null; });
+  } catch (e) {}
+}
+const releaseWake = () => { wake?.release().catch(() => {}); wake = null; };
+
+function startTimer(w) {
+  const q = build(w, S.settings);
+  if (!q.length) return toast('Añade al menos un intervalo.');
+  if (T) endTimer();
+  unlockAudio();
+  T = { w: clone(w), q, all: total(q), i: 0, left: q[0].secs * 1000, end: Date.now() + q[0].secs * 1000, paused: false, done: false, last: null };
+  $('#app').inert = true;
+  $('#timer').hidden = false;
+  history.pushState({ timer: true }, '');
+  drawTimer(); announce(); keepAwake();
+  T.int = setInterval(tick, 100);
+}
+function drawTimer() {
+  const el = $('#timer'), i = T.q[T.i];
+  el.className = S.settings.showList ? '' : 'nolist';
+  el.style.setProperty('--c', COLORS[i.kind]);
+  const simple = T.w.type === 'simple';
+  const big = simple ? `${i.cycle}/${T.w.cycles}` : `${T.i + 1}/${T.q.length}`;
+  const small = simple ? (T.w.sets > 1 ? `Serie ${i.set}/${T.w.sets}` : 'Ciclo') : 'Intervalo';
+  const extra = (i.desc ? `<div>${esc(i.desc)}</div>` : '') + (IMG[i.img] ? `<img src="${IMG[i.img]}" alt="">` : '');
+  el.innerHTML = `<div class="prog"><i class="next" id="pn"></i><i id="pd"></i></div>
+    <div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
+      <div class="title"><span class="t-phase">${esc(label(i))}</span><span class="t-total" id="remain"></span></div>
+      <button data-t="pause" aria-label="${T.paused ? 'Continuar' : 'Pausar'}">${icon(T.paused ? 'play' : 'pause')}</button></div>
+    <div class="count${extra ? ' has-extra' : ''}"><div class="num" id="num" role="timer"></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
+    <div class="ilist">${T.q.map((x, n) => `<div data-j="${n}" class="${n === T.i ? 'on' : ''}">${n + 1}. ${esc(label(x))}: ${val(x.secs)}</div>`).join('')}<div>Final</div></div>
+    <div class="ctl"><button data-t="prev" aria-label="Anterior">${icon('prev')}</button>
+      <div class="cyc">${big}<small>${small}</small></div>
+      <button data-t="next" aria-label="Siguiente">${icon('next')}</button></div>`;
+  const list = $('.ilist', el), on = $('.ilist .on', el);
+  list.scrollTop = on.offsetTop;
+  paint();
+}
+function paint() {
+  const i = T.q[T.i], sec = Math.ceil(T.left / 1000);
+  const after = total(T.q.slice(T.i + 1));
+  const num = $('#num');
+  const text = sec >= 60 || S.settings.mmss ? clock(sec) : String(sec);
+  num.textContent = text; num.classList.toggle('long', text.length > 2);
+  $('#remain').textContent = clock(after + sec);
+  $('#pd').style.width = 100 * (T.all - after - T.left / 1000) / T.all + '%';
+  $('#pn').style.width = 100 * (T.all - after) / T.all + '%';
+  return i;
+}
+function announce() {
+  const i = T.q[T.i];
+  T.last = null;
+  beep(i.kind === 'work' ? 1320 : 880, .45); buzz(i.kind === 'work' ? [300, 100, 300] : 300);
+  say(`${label(i)}. ${i.desc || ''}`);
+}
+function tick() {
+  if (!T || T.paused || T.done) return;
+  const now = Date.now();
+  let moved = false;
+  while (now >= T.end) {
+    if (T.i === T.q.length - 1) return finish();
+    T.i++; T.end += T.q[T.i].secs * 1000; moved = true;
+  }
+  T.left = T.end - now;
+  if (moved) { drawTimer(); announce(); return; }
+  paint();
+  const sec = Math.ceil(T.left / 1000);
+  if (sec <= S.settings.countdown && sec < T.q[T.i].secs && sec !== T.last) { T.last = sec; beep(660); buzz(80); }
+}
+function jump(i) {
+  if (i >= T.q.length) return finish();
+  T.i = Math.max(0, i);
+  T.left = T.q[T.i].secs * 1000; T.end = Date.now() + T.left;
+  drawTimer(); announce();
+}
+function setPaused(p) {
+  if (!T || T.done || T.paused === p) return;
+  if (p) { T.left = Math.max(1, T.end - Date.now()); releaseWake(); }
+  else { T.end = Date.now() + T.left; unlockAudio(); keepAwake(); }
+  T.paused = p; drawTimer();
+}
+function finish() {
+  T.done = true; clearInterval(T.int); releaseWake();
+  beep(880, .2); beep(1100, .2, .25); beep(1320, .6, .5); buzz([400, 150, 400, 150, 600]); say('Entrenamiento terminado');
+  const el = $('#timer');
+  el.className = ''; el.style.setProperty('--c', '#4C7547');
+  el.innerHTML = `<div class="done"><h1>¡Terminado!</h1><p>${dur(T.all)} • ${count(T.q.length)}</p>
+    <button class="btn" data-t="again">Repetir</button><button class="btn" data-t="close">Cerrar</button></div>`;
+}
+function endTimer() {
+  if (!T) return;
+  clearInterval(T.int); releaseWake(); window.speechSynthesis?.cancel();
+  T = null; onClose = null;
+  $('#timer').hidden = true; $('#overlay').hidden = true; $('#app').inert = false;
+}
+let leaving = false;
+function leave() {
+  leaving = true;
+  if (history.state?.timer) history.back(); else endTimer();
+}
+function confirmExit() {
+  if (!$('#overlay').hidden) return;
+  const was = T.paused; setPaused(true);
+  onClose = () => setPaused(was);
+  menu('¿Salir del entrenamiento?', [['Salir', leave, 'danger'], ['Seguir', () => {}, 'alt']]);
+}
+/* El botón «atrás» del móvil pide confirmación en vez de cortar el entrenamiento. */
+window.addEventListener('popstate', () => {
+  if (T && !T.done && !leaving) { history.pushState({ timer: true }, ''); return confirmExit(); }
+  leaving = false; endTimer();
+});
+$('#timer').addEventListener('click', e => {
+  unlockAudio();
+  const j = e.target.closest('[data-j]'); if (j) return jump(+j.dataset.j);
+  const a = e.target.closest('[data-t]')?.dataset.t; if (!a) return;
+  if (a === 'pause') setPaused(!T.paused);
+  if (a === 'prev') jump(T.q[T.i].secs * 1000 - T.left > 2000 ? T.i : T.i - 1);
+  if (a === 'next') jump(T.i + 1);
+  if (a === 'close') leave();
+  if (a === 'again') { const w = T.w; endTimer(); history.replaceState(null, ''); startTimer(w); }
+  if (a === 'exit') confirmExit();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!T) return;
+  if (document.hidden) { if (S.settings.pauseOnHide) setPaused(true); }
+  else { unlockAudio(); keepAwake(); tick(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#overlay').hidden) closeSheet();
+});
+
+history.replaceState(null, '');
+render();
+loadImages().then(render);
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
