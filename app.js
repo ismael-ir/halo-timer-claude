@@ -30,11 +30,11 @@ const P = {
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
 /* ---------- Estado ---------- */
-const FACTORY = { type: 'simple', prepare: 10, work: 20, rest: 10, cycles: 8, sets: 1, setRest: 0, cooldown: 0,
+const FACTORY = { type: 'simple', prepare: 0, work: 0, rest: 0, cycles: 1, sets: 1, setRest: 0, cooldown: 0,
   workDesc: '', restDesc: '', workImg: '', restImg: '' };
 const SETTINGS = { customByDefault: false, mmss: false, skipLastRest: true, skipRestBeforeSetRest: true,
-  sound: true, countdown: 3, voice: false, vibrate: true, overSilent: false,
-  keepAwake: true, pauseOnHide: false, showList: true, tapAction: 'ask' };
+  sound: true, countdown: 3, voice: false, vibrate: true,
+  keepAwake: true, pauseOnHide: false, playback: true, advance: 0, showList: true, tapAction: 'ask' };
 const KEY = 'halo-timer-v1';
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -42,13 +42,13 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const int = (v, min, max, d) => Number.isFinite(+v) ? Math.min(max, Math.max(min, Math.round(+v))) : d;
 const str = v => typeof v === 'string' ? v.slice(0, 200) : '';
 const imgId = v => typeof v === 'string' && /^[a-z0-9]{1,30}$/.test(v) ? v : '';
-const RANGE = { prepare: [0, 5999], work: [1, 5999], rest: [0, 5999], cycles: [1, 99], sets: [1, 99], setRest: [0, 5999], cooldown: [0, 5999] };
+const RANGE = { prepare: [0, 5999], work: [0, 5999], rest: [0, 5999], cycles: [1, 99], sets: [1, 99], setRest: [0, 5999], cooldown: [0, 5999] };
 function cleanWorkout(w) {
   w = w || {};
   const base = { id: imgId(w.id), name: str(w.name) };
   if (w.type === 'custom') {
     return { ...base, type: 'custom', intervals: (Array.isArray(w.intervals) ? w.intervals : []).slice(0, 500).map(i => ({
-      kind: Object.hasOwn(KINDS, i?.kind) ? i.kind : 'work', secs: int(i?.secs, 1, 5999, 20),
+      kind: Object.hasOwn(KINDS, i?.kind) ? i.kind : 'work', secs: int(i?.secs, 0, 5999, 0),
       name: str(i?.name), desc: str(i?.desc), img: imgId(i?.img) })) };
   }
   const out = { ...base, type: 'simple' };
@@ -69,14 +69,14 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 const S = {
   settings: cleanSettings(saved.settings),
-  defaults: cleanWorkout(saved.defaults || FACTORY),
-  draft: cleanWorkout(saved.draft || saved.defaults || FACTORY),
+  defaults: cleanWorkout(saved.defaults2 || FACTORY),
+  draft: cleanWorkout(saved.defaults2 || FACTORY),
   workouts: (Array.isArray(saved.workouts) ? saved.workouts : []).map(cleanWorkout),
   tab: 'timer'
 };
 function persist() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ settings: S.settings, defaults: S.defaults, draft: S.draft, workouts: S.workouts }));
+    localStorage.setItem(KEY, JSON.stringify({ settings: S.settings, defaults2: S.defaults, workouts: S.workouts }));
   } catch (e) { toast('No se pudo guardar: almacenamiento lleno o bloqueado.'); }
 }
 
@@ -139,21 +139,15 @@ const clock = s => {
 const val = s => S.settings.mmss ? clock(s) : String(s);
 const dur = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 const count = n => `${n} ${n === 1 ? 'intervalo' : 'intervalos'}`;
-const summary = w => { const q = build(w, S.settings); return `${dur(total(q))} • ${count(q.length)}`; };
+const summary = w => { const q = build(w, S.settings); return `${clock(total(q))} • ${count(q.length)}${w.sets > 1 ? ` • ${w.sets} series` : ''}`; };
 const label = i => i.name || KINDS[i.kind];
-function parseTime(t) {
-  const p = String(t).trim().split(':').map(Number);
-  if (!p.length || p.some(n => !Number.isFinite(n))) return null;
-  return p.reduce((a, n) => a * 60 + n, 0);
-}
-
 /* ---------- Diálogos ---------- */
 let onClose = null;
 function sheet(title, html, bind) {
   const o = $('#overlay');
   o.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="head"><span>${esc(title)}</span>
     <button data-x aria-label="Cerrar">${icon('close')}</button></div><div class="body">${html}</div></div>`;
-  o.hidden = false;
+  o.hidden = false; o.classList.remove('top');
   $('[data-x]', o).onclick = closeSheet;
   bind && bind($('.body', o));
 }
@@ -220,7 +214,7 @@ function listHTML() {
 function render() {
   const keep = $('main')?.scrollTop || 0;
   const w = S.draft, timer = S.tab === 'timer';
-  $('#app').innerHTML = `<header><div class="bar">
+  $('#app').innerHTML = `<header><img class="brand" src="logo-claro.svg" alt="HALO"><div class="bar">
     <div class="side"><button id="settings" aria-label="Ajustes">${icon('gear')}</button></div>
     <div class="seg"><button data-tab="timer" class="${timer ? 'on' : ''}" aria-label="Temporizador">${icon('timer')}</button>
     <button data-tab="list" class="${timer ? '' : 'on'}" aria-label="Entrenamientos">${icon('list')}</button></div>
@@ -228,8 +222,7 @@ function render() {
     </div><div class="sum" id="sum">${timer ? summary(w) : 'Entrenamientos'}</div></header>
     <main><div class="col">${!timer ? listHTML() :
       (w.id ? `<div class="card"><div class="grow"><b>${esc(w.name || 'Sin nombre')}</b><small>Los cambios se guardan solos</small></div></div>` : '') +
-      (w.type === 'custom' ? customHTML(w) : simpleHTML(w))}
-    <img class="logo" src="logo.svg" alt="HALO"></div></main>
+      (w.type === 'custom' ? customHTML(w) : simpleHTML(w))}</div></main>
     ${timer ? `<footer><button class="reset" id="reset" aria-label="Valores predeterminados">${icon('reset')}</button><button class="start" id="start">EMPEZAR</button></footer>` : ''}`;
   $('main').scrollTop = keep;
 }
@@ -245,7 +238,7 @@ function bump(key, d) {
   let v;
   if (w.type === 'custom') {
     const it = w.intervals[+key.slice(1)];
-    v = it.secs = int(it.secs + d, 1, 5999, 20);
+    v = it.secs = int(it.secs + d, 0, 5999, 0);
   } else v = w[key] = int(w[key] + d, ...RANGE[key], 0);
   const b = $(`[data-type="${key}"]`);
   b.textContent = (key === 'cycles' || key === 'sets') ? v : val(v);
@@ -255,11 +248,20 @@ function typeValue(key) {
   const w = S.draft, custom = w.type === 'custom';
   const cur = custom ? w.intervals[+key.slice(1)].secs : w[key];
   const isTime = key !== 'cycles' && key !== 'sets';
-  ask(isTime ? 'Segundos o min:seg' : 'Número', isTime ? val(cur) : cur, t => {
-    const v = parseTime(t);
-    if (v === null) return toast('Valor no válido');
-    bump(key, v - cur);
-  });
+  const field = (id, text, v) => `<label>${text}<input id="${id}" class="name" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="${v}"></label>`;
+  sheet(isTime ? 'Tiempo' : 'Cantidad',
+    `<form><div class="fields">${isTime ? field('fm', 'Minutos', Math.floor(cur / 60)) + field('fs', 'Segundos', cur % 60) : field('fs', 'Número', cur)}</div><button class="btn">Aceptar</button></form>`,
+    b => {
+      const m = $('#fm', b), s = $('#fs', b);
+      s.focus(); /* síncrono: así el iPhone abre el teclado */
+      $('form', b).onsubmit = e => {
+        e.preventDefault(); closeSheet();
+        if (!s.value && !m?.value) return;
+        const v = (parseInt(m?.value, 10) || 0) * 60 + (parseInt(s.value, 10) || 0);
+        bump(key, v - cur);
+      };
+    });
+  $('#overlay').classList.add('top');
 }
 function chooseImage(get, set) {
   const pick = () => pickFile('image/*', f => readImage(f, id => { set(id); changed(); }));
@@ -295,7 +297,7 @@ $('#app').addEventListener('click', e => {
   if (t.id === 'add') return addMenu();
   if (t.id === 'start') return startTimer(w);
   if (t.id === 'reset') return menu('¿Restaurar los valores predeterminados?', [['Restaurar', () => { S.draft = clone(S.defaults); changed(); }], ['Cancelar', () => {}, 'alt']]);
-  if (d.a === 'add') { const last = w.intervals.at(-1); w.intervals.push({ kind: last?.kind === 'work' ? 'rest' : 'work', secs: last?.secs || 20, name: '', desc: '', img: '' }); return changed(); }
+  if (d.a === 'add') { const last = w.intervals.at(-1); w.intervals.push({ kind: last?.kind === 'work' ? 'rest' : 'work', secs: 0, name: '', desc: '', img: '' }); return changed(); }
   const card = t.closest('.ci'); if (!card) return;
   const n = +card.dataset.n, a = w.intervals;
   const swap = m => { if (m >= 0 && m < a.length) { [a[n], a[m]] = [a[m], a[n]]; changed(); } };
@@ -431,9 +433,9 @@ function showSettings() {
       chk('skipRestBeforeSetRest', 'Omitir el último descanso de la serie antes del descanso entre series') +
       sel('tapAction', 'Al tocar un entrenamiento', [['ask', 'Preguntar'], ['start', 'Empezar'], ['edit', 'Editar']])) +
     group('Sonido y avisos',
-      chk('sound', 'Pitidos') + sel('countdown', 'Cuenta atrás sonora', [[0, 'No'], [3, '3 s'], [5, '5 s'], [10, '10 s']]) +
+      chk('sound', 'Sonidos') + sel('advance', 'Adelantar sonido (TV)', [[0, 'No'], [250, '0,25 s'], [500, '0,5 s'], [1000, '1 s'], [1500, '1,5 s'], [2000, '2 s']]) + sel('countdown', 'Cuenta atrás sonora', [[0, 'No'], [3, '3 s'], [5, '5 s'], [10, '10 s']]) +
       chk('voice', 'Indicaciones de voz') + (navigator.vibrate ? chk('vibrate', 'Vibración') : '') +
-      (navigator.audioSession ? chk('overSilent', 'Sonar en modo silencio (puede parar tu música)') : '')) +
+      (navigator.audioSession ? chk('playback', 'Sonar en modo silencio (puede parar tu música)') : '')) +
     group('Pantalla del temporizador',
       chk('keepAwake', 'Mantener la pantalla encendida') + chk('pauseOnHide', 'Pausar al salir de la app o recibir una llamada') +
       chk('showList', 'Mostrar la lista de intervalos')) +
@@ -444,7 +446,7 @@ function showSettings() {
     b => {
       b.onchange = e => {
         const k = e.target.dataset.k; if (!k) return;
-        s[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'countdown' ? +e.target.value : e.target.value;
+        s[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'countdown' || k === 'advance' ? +e.target.value : e.target.value;
         persist();
       };
       b.onclick = e => {
@@ -463,22 +465,65 @@ function showSettings() {
 }
 
 /* ---------- Sonido, voz, vibración ---------- */
-let ac;
+let ac, bus;
 function unlockAudio() {
   try {
-    if (navigator.audioSession) navigator.audioSession.type = S.settings.overSilent ? 'playback' : 'ambient';
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (navigator.audioSession) navigator.audioSession.type = S.settings.playback ? 'playback' : 'ambient';
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+      ac.onstatechange = () => ac.state === 'running' && schedule();
+    }
     if (ac.state !== 'running') ac.resume();
   } catch (e) {}
 }
-function beep(freq, length = .15, delay = 0) {
-  if (!S.settings.sound || !ac) return;
-  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
-  o.frequency.value = freq;
+/* Sonidos sintetizados con Web Audio: sin archivos ni reproductor multimedia. */
+function tone(out, t, freq, length, vol, type = 'sine', decay = false, trill = 0) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = freq;
   g.gain.setValueAtTime(.0001, t);
-  g.gain.exponentialRampToValueAtTime(.6, t + .01);
+  g.gain.exponentialRampToValueAtTime(vol, t + .008);
+  if (!decay) g.gain.setValueAtTime(vol, t + length - .04);
   g.gain.exponentialRampToValueAtTime(.0001, t + length);
-  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + length);
+  if (trill) {
+    const l = ac.createOscillator(), d = ac.createGain();
+    l.frequency.value = trill; d.gain.value = 110;
+    l.connect(d).connect(o.frequency); l.start(t); l.stop(t + length);
+  }
+  o.connect(g).connect(out); o.start(t); o.stop(t + length);
+}
+const whistle = (out, t, len) => [2250, 2420].forEach(f => tone(out, t, f, len, .35, 'triangle', false, 34));
+const bell = (out, t) => [0, .28].forEach(d =>
+  [[620, .4], [1240, .2], [1675, .25], [2480, .12], [3350, .08]].forEach(([f, v]) => tone(out, t + d, f, 1.4, v, 'sine', true)));
+const SOUNDS = {
+  tick: (o, t) => tone(o, t, 1000, .18, .6, 'square'),
+  prepare: (o, t) => tone(o, t, 880, .35, .5),
+  work: (o, t) => whistle(o, t, .8),
+  rest: bell, setrest: bell, cooldown: bell,
+  finish: (o, t) => { whistle(o, t, .4); whistle(o, t + .6, 1.3); }
+};
+function play(name) { if (S.settings.sound && ac) SOUNDS[name](ac.destination, ac.currentTime + .02); }
+/* Los avisos futuros se programan en el reloj de audio (precisos aunque el navegador frene el código). */
+function cancelSounds() { bus?.disconnect(); bus = null; }
+function schedule() {
+  cancelSounds();
+  if (!T || T.done || T.paused || !ac) return;
+  bus = ac.createGain(); bus.connect(ac.destination);
+  T.queued = T.i; T.queuedEnd = T.end;
+  fill();
+}
+function fill() {
+  if (!bus || !S.settings.sound) return;
+  const now = Date.now();
+  while (T.queued < T.q.length && T.queuedEnd - now < 600000) {
+    const at = (ms, name) => {
+      const t = ac.currentTime + (ms - now - S.settings.advance) / 1000;
+      if (t > ac.currentTime) SOUNDS[name](bus, t);
+    };
+    for (let k = 1; k <= S.settings.countdown; k++) if (k < T.q[T.queued].secs) at(T.queuedEnd - k * 1000, 'tick');
+    const next = T.q[++T.queued];
+    at(T.queuedEnd, next ? next.kind : 'finish');
+    if (next) T.queuedEnd += next.secs * 1000;
+  }
 }
 function say(text) {
   if (!S.settings.voice || !window.speechSynthesis) return;
@@ -502,14 +547,14 @@ const releaseWake = () => { wake?.release().catch(() => {}); wake = null; };
 
 function startTimer(w) {
   const q = build(w, S.settings);
-  if (!q.length) return toast('Añade al menos un intervalo.');
+  if (!q.length) return toast('Pon algún tiempo antes de empezar.');
   if (T) endTimer();
   unlockAudio();
   T = { w: clone(w), q, all: total(q), i: 0, left: q[0].secs * 1000, end: Date.now() + q[0].secs * 1000, paused: false, done: false, last: null };
-  $('#app').inert = true;
+  $('#app').inert = true; document.body.classList.add('timing');
   $('#timer').hidden = false;
   history.pushState({ timer: true }, '');
-  drawTimer(); announce(); keepAwake();
+  drawTimer(); announce(true); schedule(); keepAwake();
   T.int = setInterval(tick, 100);
 }
 function drawTimer() {
@@ -517,8 +562,8 @@ function drawTimer() {
   el.className = S.settings.showList ? '' : 'nolist';
   el.style.setProperty('--c', COLORS[i.kind]);
   const simple = T.w.type === 'simple';
-  const big = simple ? `${i.cycle}/${T.w.cycles}` : `${T.i + 1}/${T.q.length}`;
-  const small = simple ? (T.w.sets > 1 ? `Serie ${i.set}/${T.w.sets}` : 'Ciclo') : 'Intervalo';
+  const big = !simple ? `${T.i + 1}/${T.q.length}`
+    : `${i.cycle}/${T.w.cycles}` + (T.w.sets > 1 ? ` • ${i.set}/${T.w.sets}` : '');
   const extra = (i.desc ? `<div>${esc(i.desc)}</div>` : '') + (IMG[i.img] ? `<img src="${IMG[i.img]}" alt="">` : '');
   el.innerHTML = `<div class="prog"><i class="next" id="pn"></i><i id="pd"></i></div>
     <div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
@@ -527,7 +572,7 @@ function drawTimer() {
     <div class="count${extra ? ' has-extra' : ''}"><div class="num" id="num" role="timer"></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
     <div class="ilist">${T.q.map((x, n) => `<div data-j="${n}" class="${n === T.i ? 'on' : ''}">${n + 1}. ${esc(label(x))}: ${val(x.secs)}</div>`).join('')}<div>Final</div></div>
     <div class="ctl"><button data-t="prev" aria-label="Anterior">${icon('prev')}</button>
-      <div class="cyc">${big}<small>${small}</small></div>
+      <div class="cyc">${big}</div>
       <button data-t="next" aria-label="Siguiente">${icon('next')}</button></div>`;
   const list = $('.ilist', el), on = $('.ilist .on', el);
   list.scrollTop = on.offsetTop;
@@ -544,10 +589,11 @@ function paint() {
   $('#pn').style.width = 100 * (T.all - after) / T.all + '%';
   return i;
 }
-function announce() {
+function announce(withSound) {
   const i = T.q[T.i];
   T.last = null;
-  beep(i.kind === 'work' ? 1320 : 880, .45); buzz(i.kind === 'work' ? [300, 100, 300] : 300);
+  if (withSound) play(i.kind);
+  buzz(i.kind === 'work' ? [300, 100, 300] : 300);
   say(`${label(i)}. ${i.desc || ''}`);
 }
 function tick() {
@@ -555,30 +601,31 @@ function tick() {
   const now = Date.now();
   let moved = false;
   while (now >= T.end) {
-    if (T.i === T.q.length - 1) return finish();
+    if (T.i === T.q.length - 1) return finish(true);
     T.i++; T.end += T.q[T.i].secs * 1000; moved = true;
   }
   T.left = T.end - now;
-  if (moved) { drawTimer(); announce(); return; }
-  paint();
+  if (moved) { drawTimer(); announce(); fill(); return; }
+  paint(); fill();
   const sec = Math.ceil(T.left / 1000);
-  if (sec <= S.settings.countdown && sec < T.q[T.i].secs && sec !== T.last) { T.last = sec; beep(660); buzz(80); }
+  if (sec <= S.settings.countdown && sec < T.q[T.i].secs && sec !== T.last) { T.last = sec; buzz(80); }
 }
 function jump(i) {
   if (i >= T.q.length) return finish();
   T.i = Math.max(0, i);
   T.left = T.q[T.i].secs * 1000; T.end = Date.now() + T.left;
-  drawTimer(); announce();
+  drawTimer(); announce(true); schedule();
 }
 function setPaused(p) {
   if (!T || T.done || T.paused === p) return;
   if (p) { T.left = Math.max(1, T.end - Date.now()); releaseWake(); }
   else { T.end = Date.now() + T.left; unlockAudio(); keepAwake(); }
-  T.paused = p; drawTimer();
+  T.paused = p; drawTimer(); schedule();
 }
-function finish() {
+function finish(natural) {
+  if (!natural) { cancelSounds(); play('finish'); }
   T.done = true; clearInterval(T.int); releaseWake();
-  beep(880, .2); beep(1100, .2, .25); beep(1320, .6, .5); buzz([400, 150, 400, 150, 600]); say('Entrenamiento terminado');
+  buzz([400, 150, 400, 150, 600]); say('Entrenamiento terminado');
   const el = $('#timer');
   el.className = ''; el.style.setProperty('--c', '#4C7547');
   el.innerHTML = `<div class="done"><h1>¡Terminado!</h1><p>${dur(T.all)} • ${count(T.q.length)}</p>
@@ -586,9 +633,9 @@ function finish() {
 }
 function endTimer() {
   if (!T) return;
-  clearInterval(T.int); releaseWake(); window.speechSynthesis?.cancel();
+  clearInterval(T.int); cancelSounds(); releaseWake(); window.speechSynthesis?.cancel();
   T = null; onClose = null;
-  $('#timer').hidden = true; $('#overlay').hidden = true; $('#app').inert = false;
+  $('#timer').hidden = true; $('#overlay').hidden = true; $('#app').inert = false; document.body.classList.remove('timing');
 }
 let leaving = false;
 function leave() {
@@ -620,8 +667,9 @@ $('#timer').addEventListener('click', e => {
 document.addEventListener('visibilitychange', () => {
   if (!T) return;
   if (document.hidden) { if (S.settings.pauseOnHide) setPaused(true); }
-  else { unlockAudio(); keepAwake(); tick(); }
+  else { unlockAudio(); keepAwake(); tick(); schedule(); }
 });
+document.body.insertAdjacentHTML('beforeend', '<div id="rotate"><img src="logo-claro.svg" alt="HALO"><p>Gira el iPhone a vertical para configurar</p></div>');
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#overlay').hidden) closeSheet();
 });
