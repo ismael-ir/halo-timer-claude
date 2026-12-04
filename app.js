@@ -3,7 +3,7 @@ const { KINDS, build, total } = Core;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const COLORS = { prepare: '#8F6210', work: '#AE432C', rest: '#4C7547', setrest: '#725384', cooldown: '#2D6870' };
+const COLORS = { prepare: '#2E7D32', work: '#C62828', rest: '#2E7D32', setrest: '#00796B', cooldown: '#2D6870' };
 
 /* ---------- Iconos (dibujo propio) ---------- */
 const P = {
@@ -34,7 +34,7 @@ const FACTORY = { type: 'simple', prepare: 0, work: 0, rest: 0, cycles: 1, sets:
   workDesc: '', restDesc: '', workImg: '', restImg: '' };
 const SETTINGS = { customByDefault: false, mmss: false, skipLastRest: true, skipRestBeforeSetRest: true,
   sound: true, countdown: 3, voice: false, vibrate: true,
-  keepAwake: true, pauseOnHide: false, playback: true, advance: 0, showList: true, tapAction: 'ask' };
+  keepAwake: true, pauseOnHide: false, advance: 0, showList: true, tapAction: 'ask' };
 const KEY = 'halo-timer-v1';
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -45,7 +45,7 @@ const imgId = v => typeof v === 'string' && /^[a-z0-9]{1,30}$/.test(v) ? v : '';
 const RANGE = { prepare: [0, 5999], work: [0, 5999], rest: [0, 5999], cycles: [1, 99], sets: [1, 99], setRest: [0, 5999], cooldown: [0, 5999] };
 function cleanWorkout(w) {
   w = w || {};
-  const base = { id: imgId(w.id), name: str(w.name) };
+  const base = { id: imgId(w.id), name: str(w.name), notes: typeof w.notes === 'string' ? w.notes.slice(0, 2000) : '' };
   if (w.type === 'custom') {
     return { ...base, type: 'custom', intervals: (Array.isArray(w.intervals) ? w.intervals : []).slice(0, 500).map(i => ({
       kind: Object.hasOwn(KINDS, i?.kind) ? i.kind : 'work', secs: int(i?.secs, 0, 5999, 0),
@@ -208,20 +208,33 @@ function customHTML(w) {
 }
 function listHTML() {
   if (!S.workouts.length) return `<div class="empty">Aún no tienes entrenamientos guardados.<br>Pulsa <b>+</b> para crear el primero.</div>`;
-  return S.workouts.map((w, n) => `<div class="card"><button class="grow" data-open="${n}"><b>${esc(w.name || 'Sin nombre')}</b><small>${summary(w)}</small></button>
-    <button data-more="${n}" aria-label="Opciones">${icon('more')}</button></div>`).join('');
+  return S.workouts.map((w, n) => `<div class="wcard"><button class="grow" data-open="${n}"><b>${esc(w.name || 'Sin nombre')}</b>${details(w)}</button>
+    <button class="circle" data-play="${n}" aria-label="Empezar">${icon('play')}</button>
+    <button class="circle" data-more="${n}" aria-label="Opciones">${icon('more')}</button></div>`).join('');
+}
+function details(w) {
+  const q = build(w, S.settings), lines = [];
+  if (w.type === 'simple') {
+    for (const [k, t] of [['prepare', 'Preparación'], ['work', 'Trabajo'], ['rest', 'Descanso']]) if (w[k]) lines.push(`${t}: ${dur(w[k])}`);
+    lines.push(`Ciclos: ${w.cycles}`);
+    if (w.sets > 1) lines.push(`Series: ${w.sets}`);
+    if (w.setRest && w.sets > 1) lines.push(`Descanso entre series: ${dur(w.setRest)}`);
+    if (w.cooldown) lines.push(`Enfriamiento: ${dur(w.cooldown)}`);
+  }
+  lines.push(`Total: ${dur(total(q))} • ${count(q.length)}`);
+  return lines.map(l => `<span>${l}</span>`).join('');
 }
 function render() {
   const keep = $('main')?.scrollTop || 0;
   const w = S.draft, timer = S.tab === 'timer';
-  $('#app').innerHTML = `<header><img class="brand" src="logo-claro.svg" alt="HALO"><div class="bar">
+  $('#app').innerHTML = `<header><div class="brandbar"><img class="brand" src="logo.svg" alt="HALO"></div><div class="bar">
     <div class="side"><button id="settings" aria-label="Ajustes">${icon('gear')}</button></div>
     <div class="seg"><button data-tab="timer" class="${timer ? 'on' : ''}" aria-label="Temporizador">${icon('timer')}</button>
     <button data-tab="list" class="${timer ? '' : 'on'}" aria-label="Entrenamientos">${icon('list')}</button></div>
     <div class="side r">${timer ? `<button id="preview" aria-label="Vista previa">${icon('eye')}</button>` : ''}<button id="add" aria-label="Nuevo o guardar">${icon('plus')}</button></div>
     </div><div class="sum" id="sum">${timer ? summary(w) : 'Entrenamientos'}</div></header>
     <main><div class="col">${!timer ? listHTML() :
-      (w.id ? `<div class="card"><div class="grow"><b>${esc(w.name || 'Sin nombre')}</b><small>Los cambios se guardan solos</small></div></div>` : '') +
+      (w.id ? `<div class="card"><button class="grow" data-rename><b>${esc(w.name || 'Sin nombre')}</b><small>Toca para cambiar el nombre</small></button></div>` : '') +
       (w.type === 'custom' ? customHTML(w) : simpleHTML(w))}</div></main>
     ${timer ? `<footer><button class="reset" id="reset" aria-label="Valores predeterminados">${icon('reset')}</button><button class="start" id="start">EMPEZAR</button></footer>` : ''}`;
   $('main').scrollTop = keep;
@@ -291,9 +304,11 @@ $('#app').addEventListener('click', e => {
   if (d.tab) { S.tab = d.tab; $('main').scrollTop = 0; return render(); }
   if (d.img) return chooseImage(() => w[d.img], id => w[d.img] = id);
   if (d.open) return openWorkout(+d.open);
+  if (d.play) return startTimer(S.workouts[+d.play]);
+  if (d.rename !== undefined) return ask('Nombre', w.name, v => { w.name = v || w.name; changed(); });
   if (d.more) return workoutMenu(+d.more);
   if (t.id === 'settings') return showSettings();
-  if (t.id === 'preview') return showPreview();
+  if (t.id === 'preview') return showPreview(w);
   if (t.id === 'add') return addMenu();
   if (t.id === 'start') return startTimer(w);
   if (t.id === 'reset') return menu('¿Restaurar los valores predeterminados?', [['Restaurar', () => { S.draft = clone(S.defaults); changed(); }], ['Cancelar', () => {}, 'alt']]);
@@ -319,7 +334,7 @@ $('#app').addEventListener('input', e => {
 
 /* ---------- Entrenamientos ---------- */
 function toCustom(w) {
-  return { type: 'custom', id: '', name: '', intervals: build(w, S.settings).map(({ kind, secs, name, desc, img }) => ({ kind, secs, name, desc, img })) };
+  return { type: 'custom', id: w.id, name: w.name, notes: w.notes, intervals: build(w, S.settings).map(({ kind, secs, name, desc, img }) => ({ kind, secs, name, desc, img })) };
 }
 function saveDraft(w) {
   ask('Nombre del entrenamiento', w.name || `Entrenamiento ${S.workouts.length + 1}`, name => {
@@ -356,14 +371,22 @@ function openWorkout(n) {
 function workoutMenu(n) {
   const w = S.workouts[n], a = S.workouts;
   menu(w.name, [
-    ['Empezar', () => startTimer(w)],
     ['Editar', () => editWorkout(n), 'alt'],
-    ['Cambiar nombre', () => ask('Nombre', w.name, v => { w.name = v || w.name; if (S.draft.id === w.id) S.draft.name = w.name; persist(); render(); }), 'alt'],
-    ['Duplicar', () => { a.splice(n + 1, 0, { ...clone(w), id: uid(), name: w.name + ' (copia)' }); persist(); render(); }, 'alt'],
-    ['Subir en la lista', () => { if (n) { [a[n - 1], a[n]] = [a[n], a[n - 1]]; persist(); render(); } }, 'alt'],
-    ['Compartir o exportar', () => exportData([w]), 'alt'],
+    ['Vista previa', () => showPreview(w), 'alt'],
+    ['Notas', () => editNotes(w), 'alt'],
+    ['Copiar', () => { a.splice(n + 1, 0, { ...clone(w), id: uid(), name: w.name + ' (copia)' }); persist(); render(); }, 'alt'],
     ['Eliminar', () => menu(`¿Eliminar «${w.name}»?`, [['Eliminar', () => {
-      a.splice(n, 1); if (S.draft.id === w.id) S.draft.id = ''; persist(); render(); }, 'danger'], ['Cancelar', () => {}, 'alt']]), 'danger']]);
+      a.splice(n, 1); if (S.draft.id === w.id) S.draft.id = ''; persist(); render(); }, 'danger'], ['Cancelar', () => {}, 'alt']]), 'danger'],
+    ['Cancelar', () => {}]]);
+}
+function editNotes(w) {
+  sheet('Notas', `<textarea class="name" rows="8" maxlength="2000" aria-label="Notas">${esc(w.notes)}</textarea><button class="btn">Guardar</button>`, b => {
+    $('.btn', b).onclick = () => {
+      w.notes = $('textarea', b).value; if (S.draft.id === w.id) S.draft.notes = w.notes;
+      persist(); closeSheet();
+    };
+  });
+  $('#overlay').classList.add('top');
 }
 const imagesOf = w => w.type === 'custom' ? w.intervals.map(i => i.img) : [w.workImg, w.restImg];
 async function exportData(list) {
@@ -396,8 +419,8 @@ function importData() {
 }
 
 /* ---------- Vista previa ---------- */
-function showPreview() {
-  const w = S.draft, q = build(w, S.settings), all = total(q);
+function showPreview(w) {
+  const q = build(w, S.settings), all = total(q);
   let html = `<div class="pv"><div style="margin-top:12px"><b>Total: ${dur(all)} • ${count(q.length)}</b>`;
   for (const k in KINDS) {
     const f = q.filter(i => i.kind === k);
@@ -431,14 +454,15 @@ function showSettings() {
       chk('customByDefault', 'Usar intervalos personalizados por defecto') + chk('mmss', 'Tiempo en minutos y segundos') +
       chk('skipLastRest', 'Omitir el último descanso antes del final') +
       chk('skipRestBeforeSetRest', 'Omitir el último descanso de la serie antes del descanso entre series') +
-      sel('tapAction', 'Al tocar un entrenamiento', [['ask', 'Preguntar'], ['start', 'Empezar'], ['edit', 'Editar']])) +
+      '') +
+    group('Llamadas y entrenamientos',
+      chk('pauseOnHide', 'Pausar en llamada o al salir de la app') +
+      sel('tapAction', 'Acción al tocar un entrenamiento', [['ask', 'Preguntar'], ['start', 'Empezar'], ['edit', 'Editar']])) +
+    group('Pantalla', chk('keepAwake', 'Mantener la pantalla encendida')) +
     group('Sonido y avisos',
       chk('sound', 'Sonidos') + sel('advance', 'Adelantar sonido (TV)', [[0, 'No'], [250, '0,25 s'], [500, '0,5 s'], [1000, '1 s'], [1500, '1,5 s'], [2000, '2 s']]) + sel('countdown', 'Cuenta atrás sonora', [[0, 'No'], [3, '3 s'], [5, '5 s'], [10, '10 s']]) +
-      chk('voice', 'Indicaciones de voz') + (navigator.vibrate ? chk('vibrate', 'Vibración') : '') +
-      (navigator.audioSession ? chk('playback', 'Sonar en modo silencio (puede parar tu música)') : '')) +
-    group('Pantalla del temporizador',
-      chk('keepAwake', 'Mantener la pantalla encendida') + chk('pauseOnHide', 'Pausar al salir de la app o recibir una llamada') +
-      chk('showList', 'Mostrar la lista de intervalos')) +
+      chk('voice', 'Indicaciones de voz') + (navigator.vibrate ? chk('vibrate', 'Vibración') : '')) +
+    group('Pantalla del temporizador', chk('showList', 'Mostrar la lista de intervalos')) +
     group('Copia de seguridad',
       '<button class="opt" style="width:100%" data-do="export"><span>Exportar mis entrenamientos</span><span>›</span></button>' +
       '<button class="opt" style="width:100%" data-do="import"><span>Importar</span><span>›</span></button>') +
@@ -468,7 +492,7 @@ function showSettings() {
 let ac, bus;
 function unlockAudio() {
   try {
-    if (navigator.audioSession) navigator.audioSession.type = S.settings.playback ? 'playback' : 'ambient';
+    if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     if (!ac) {
       ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
       ac.onstatechange = () => ac.state === 'running' && schedule();
@@ -567,9 +591,9 @@ function drawTimer() {
   const extra = (i.desc ? `<div>${esc(i.desc)}</div>` : '') + (IMG[i.img] ? `<img src="${IMG[i.img]}" alt="">` : '');
   el.innerHTML = `<div class="prog"><i class="next" id="pn"></i><i id="pd"></i></div>
     <div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
-      <div class="title"><span class="t-phase">${esc(label(i))}</span><span class="t-total" id="remain"></span></div>
+      <div class="title" id="remain"></div>
       <button data-t="pause" aria-label="${T.paused ? 'Continuar' : 'Pausar'}">${icon(T.paused ? 'play' : 'pause')}</button></div>
-    <div class="count${extra ? ' has-extra' : ''}"><div class="num" id="num" role="timer"></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
+    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="num" id="num" role="timer"></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
     <div class="ilist">${T.q.map((x, n) => `<div data-j="${n}" class="${n === T.i ? 'on' : ''}">${n + 1}. ${esc(label(x))}: ${val(x.secs)}</div>`).join('')}<div>Final</div></div>
     <div class="ctl"><button data-t="prev" aria-label="Anterior">${icon('prev')}</button>
       <div class="cyc">${big}</div>
@@ -582,7 +606,7 @@ function paint() {
   const i = T.q[T.i], sec = Math.ceil(T.left / 1000);
   const after = total(T.q.slice(T.i + 1));
   const num = $('#num');
-  const text = sec >= 60 || S.settings.mmss ? clock(sec) : String(sec);
+  const text = sec >= 60 ? clock(sec) : String(sec).padStart(2, '0');
   num.textContent = text; num.classList.toggle('long', text.length > 2);
   $('#remain').textContent = clock(after + sec);
   $('#pd').style.width = 100 * (T.all - after - T.left / 1000) / T.all + '%';
@@ -627,14 +651,15 @@ function finish(natural) {
   T.done = true; clearInterval(T.int); releaseWake();
   buzz([400, 150, 400, 150, 600]); say('Entrenamiento terminado');
   const el = $('#timer');
-  el.className = ''; el.style.setProperty('--c', '#4C7547');
-  el.innerHTML = `<div class="done"><h1>¡Terminado!</h1><p>${dur(T.all)} • ${count(T.q.length)}</p>
-    <button class="btn" data-t="again">Repetir</button><button class="btn" data-t="close">Cerrar</button></div>`;
+  el.classList.add('finished'); el.style.setProperty('--c', '#2E7D32');
+  $('.count', el).innerHTML = '<div class="completed">ENTRENAMIENTO<br>COMPLETADO</div>';
+  $('.ilist .on', el)?.classList.remove('on');
+  setTimeout(() => { if (!T || T.done) ac?.suspend(); }, 4000);
 }
 function endTimer() {
   if (!T) return;
   clearInterval(T.int); cancelSounds(); releaseWake(); window.speechSynthesis?.cancel();
-  T = null; onClose = null;
+  T = null; onClose = null; ac?.suspend();
   $('#timer').hidden = true; $('#overlay').hidden = true; $('#app').inert = false; document.body.classList.remove('timing');
 }
 let leaving = false;
@@ -660,9 +685,7 @@ $('#timer').addEventListener('click', e => {
   if (a === 'pause') setPaused(!T.paused);
   if (a === 'prev') jump(T.q[T.i].secs * 1000 - T.left > 2000 ? T.i : T.i - 1);
   if (a === 'next') jump(T.i + 1);
-  if (a === 'close') leave();
-  if (a === 'again') { const w = T.w; endTimer(); history.replaceState(null, ''); startTimer(w); }
-  if (a === 'exit') confirmExit();
+  if (a === 'exit') T.done ? leave() : confirmExit();
 });
 document.addEventListener('visibilitychange', () => {
   if (!T) return;
