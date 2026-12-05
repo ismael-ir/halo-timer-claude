@@ -587,27 +587,26 @@ function startTimer(w) {
   T.int = setInterval(tick, 100);
 }
 /* Muñeco propio: levanta HALO (trabajo), lo sostiene (preparación) o se sienta encima (descansos). */
+const LOGO_PATHS = '<path d="M732 232H888L855 466H1063L1097 232H1253L1179 753H1022L1056 518H847L814 753H658Z"/><path d="M1383 232H1748C1790 232 1821 268 1815 310L1752 753H1596L1629 518H1420L1387 753H1231L1294 310C1300 268 1340 232 1383 232ZM1493 284C1471 284 1451 302 1448 323L1428 466H1637L1657 323C1660 301 1645 284 1623 284Z"/><path d="M651 805H806L745 1234C742 1256 757 1274 779 1274H1104L1097 1326H655C612 1326 581 1290 587 1248Z"/><path d="M1301 805H1666C1709 805 1739 841 1733 883L1681 1248C1675 1290 1635 1326 1592 1326H1227C1184 1326 1154 1290 1160 1248L1212 883C1218 841 1258 805 1301 805ZM1410 857C1388 857 1369 875 1366 896L1318 1235C1315 1256 1330 1274 1351 1274H1483C1505 1274 1524 1256 1527 1235L1575 896C1578 875 1563 857 1542 857Z"/>';
+const logoSvg = attrs => `<svg ${attrs} viewBox="581 232 1240 1094" fill="#618E5B" fill-rule="evenodd">${LOGO_PATHS}</svg>`;
 function mascot(kind, paused) {
-  const box = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#E9E3D2" stroke="#3F613B" stroke-width="3.5"/><image href="logo.svg" x="${x + 6}" y="${y + 5}" width="${w - 12}" height="${h - 10}"/>`;
+  const box = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#E9E3D2" stroke="#3F613B" stroke-width="3.5"/>${logoSvg(`x="${x + 6}" y="${y + 5}" width="${w - 12}" height="${h - 10}"`)}`;
   const limb = (d, extra = '') => `<path d="${d}" fill="none" stroke="#618E5B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">${extra}</path>`;
   const body = (head, top, h) => `<circle cx="60" cy="${head}" r="12"/><rect x="46" y="${top}" width="28" height="${h}" rx="7"/>`;
+  const bell = `<path d="M45 118V96Q45 87 54 87H66Q75 87 75 96V118" fill="none" stroke="#3F613B" stroke-width="7"/>
+        <path d="M46 147C36 140 33 128 38 118C42 111 50 108 60 108S78 111 82 118C87 128 84 140 74 147Z" fill="#E9E3D2" stroke="#3F613B" stroke-width="4" stroke-linejoin="round"/>
+        ${logoSvg('x="47" y="117" width="26" height="23"')}`;
   let art;
   if (kind === 'work') {
     const anim = (attr, a, b) => paused ? '' : `<animate attributeName="${attr}" values="${a};${b};${a}" dur="1.3s" repeatCount="indefinite"/>`;
     const arm = (low, high) => limb(low, anim('d', low, high));
     art = body(32, 48, 52) + limb('M51 98L38 147') + limb('M69 98L82 147') +
       `<g>${paused ? '' : '<animateTransform attributeName="transform" type="translate" values="0 0;0 -32;0 0" dur="1.3s" repeatCount="indefinite"/>'}
-        <path d="M45 118V96Q45 87 54 87H66Q75 87 75 96V118" fill="none" stroke="#3F613B" stroke-width="7"/>
-        <path d="M46 147C36 140 33 128 38 118C42 111 50 108 60 108S78 111 82 118C87 128 84 140 74 147Z" fill="#E9E3D2" stroke="#3F613B" stroke-width="4" stroke-linejoin="round"/>
-        <image href="logo.svg" x="47" y="117" width="26" height="23"/></g>` +
+        ${bell}</g>` +
       arm('M49 57L34 74L45 93', 'M49 57L28 62L45 61') + arm('M71 57L86 74L75 93', 'M71 57L92 62L75 61');
   } else if (kind === 'prepare') {
-    const move = false;
-    const anim = (attr, a, b) => move ? `<animate attributeName="${attr}" values="${a};${b};${a}" dur="1.2s" repeatCount="indefinite"/>` : '';
-    const arm = (up, down) => limb(up, anim('d', up, down));
-    art = body(74, 90, 34) + limb('M52 120V147') + limb('M68 120V147') +
-      arm('M50 96L32 74L34 40', 'M50 96L28 90L34 58') + arm('M70 96L88 74L86 40', 'M70 96L92 90L86 58') +
-      `<g>${move ? '<animateTransform attributeName="transform" type="translate" values="0 0;0 18;0 0" dur="1.2s" repeatCount="indefinite"/>' : ''}${box(30, 4, 60, 36)}</g>`;
+    art = body(22, 38, 46) + limb('M50 81L20 147') + limb('M70 81L100 147') +
+      limb('M49 47L31 68L29 94') + limb('M71 47L89 68L91 94') + bell;
   } else {
     art = box(18, 100, 54, 50) + '<circle cx="44" cy="36" r="12"/>' +
       '<rect x="32" y="52" width="24" height="48" rx="9"/>' +
@@ -643,19 +642,24 @@ function placeMascot() {
   if (!box || !num || !cyc) return;
   const text = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
   const base = $('#timer').getBoundingClientRect(), n = text(num), c = text(cyc);
-  const left = (parseFloat(getComputedStyle($('#timer')).paddingLeft) || 0) + 6;
-  const prog = $('.count .prog').getBoundingClientRect(), low = base.height - 6;
-  /* Dos huecos posibles: al lado del reloj o debajo de él. Se usa el que permite el muñeco más grande. */
+  const prog = $('.count .prog').getBoundingClientRect();
+  /* línea de base de los números del contador */
+  const prev = $('.ctl [data-t=prev]'), shown = prev && getComputedStyle(prev).visibility !== 'hidden';
+  /* en tabletas el botón «anterior» sigue visible: el muñeco queda por encima */
+  const floor = shown ? prev.getBoundingClientRect().top - base.top - 4
+    : c.bottom - base.top - parseFloat(getComputedStyle(cyc).fontSize) * .14;
+  /* Junto al reloj; si los números son muy anchos (más de un minuto), debajo de ellos. */
   const spots = [
-    { w: Math.min(n.left, c.left) - base.left - left - 6, top: Math.max(n.top, prog.bottom + 4) - base.top },
-    { w: c.left - base.left - left - 6, top: n.bottom - base.top }
+    { edge: n.left - base.left, top: prog.bottom - base.top + 4 },
+    { edge: c.left - base.left, top: n.bottom - base.top - parseFloat(getComputedStyle(num).fontSize) * .1 }
   ];
-  const size = p => Math.min(p.w, (low - p.top) * 96 / 154);
-  const best = size(spots[0]) >= size(spots[1]) ? spots[0] : spots[1];
-  box.style.left = left + 'px';
-  box.style.width = Math.max(0, best.w) + 'px';
+  const width = p => Math.max(0, Math.min(p.edge - 16, (floor - p.top) * 96 / 154));
+  const best = width(spots[0]) >= width(spots[1]) ? spots[0] : spots[1];
+  const w = width(best);
+  box.style.left = (best.edge - w) / 2 + 'px';
+  box.style.width = w + 'px';
   box.style.top = best.top + 'px';
-  box.style.bottom = '6px';
+  box.style.bottom = base.height - floor + 'px';
 }
 window.addEventListener('resize', () => T && !T.done && setTimeout(placeMascot, 60));
 function paint() {
@@ -711,7 +715,7 @@ function finish(natural) {
   buzz([400, 150, 400, 150, 600]); say('Entrenamiento terminado');
   const el = $('#timer');
   el.classList.add('finished');
-  $('.count', el).innerHTML = '<img class="biglogo" src="logo.svg" alt="HALO"><div class="completed">ENTRENAMIENTO<br>COMPLETADO</div>';
+  $('.count', el).innerHTML = '' + logoSvg('class="biglogo" role="img" aria-label="HALO"') + '<div class="completed">ENTRENAMIENTO<br>COMPLETADO</div>';
   $('.ilist .on', el)?.classList.remove('on');
   setTimeout(() => { if (!T || T.done) ac?.suspend(); }, 4000);
 }
