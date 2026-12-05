@@ -1,5 +1,5 @@
 /* Red primero (para recibir actualizaciones) y caché si no hay conexión. */
-const CACHE = 'halo-timer-v4';
+const CACHE = 'halo-timer-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'core.js', 'app.js', 'logo.svg', 'logo-claro.svg', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

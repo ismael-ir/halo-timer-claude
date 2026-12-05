@@ -186,7 +186,7 @@ function imgButton(key, id) {
 function simpleHTML(w) {
   const row = (key, title, icons, isTime = true, descKey, imgKey) => `<section class="row"><div class="ico">${icons.map(icon).join('')}</div>
     <div><h2>${title}</h2>${descKey ? `<input class="desc" data-desc="${descKey}" value="${esc(w[descKey])}" placeholder="Añadir descripción" maxlength="200">` : ''}
-    ${stepper(key, w[key], isTime, title)}</div>${imgKey ? imgButton(imgKey, w[imgKey]) : ''}</section>`;
+    ${stepper(key, w[key], isTime, title)}</div></section>`;
   return row('prepare', 'Preparación', ['walk']) +
     row('work', 'Trabajo', ['dumbbell', 'timer'], true, 'workDesc', 'workImg') +
     row('rest', 'Descanso', ['stretch', 'timer'], true, 'restDesc', 'restImg') +
@@ -199,7 +199,6 @@ function customHTML(w) {
   return w.intervals.map((it, n) => `<section class="ci" style="--c:${COLORS[it.kind]}" data-n="${n}">
     <div class="top"><b>${n + 1}.</b><select data-f="kind" aria-label="Tipo">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}"${k === it.kind ? ' selected' : ''}>${v}</option>`).join('')}</select>
     <button data-a="up" aria-label="Subir">${icon('up')}</button><button data-a="down" aria-label="Bajar">${icon('down')}</button>
-    <button data-a="img" aria-label="Imagen">${IMG[it.img] ? `<img class="thumb" src="${IMG[it.img]}" alt="">` : icon('image')}</button>
     <button data-a="more" aria-label="Más opciones">${icon('more')}</button></div>
     <input type="text" data-f="name" value="${esc(it.name)}" placeholder="Nombre (opcional)" maxlength="80">
     <input type="text" data-f="desc" value="${esc(it.desc)}" placeholder="Añadir descripción" maxlength="200">
@@ -583,7 +582,7 @@ function startTimer(w) {
   T = { w: clone(w), q, all: total(q), i: 0, left: q[0].secs * 1000, end: Date.now() + q[0].secs * 1000, paused: false, done: false, last: null };
   $('#app').inert = true; document.body.classList.add('timing');
   $('#timer').hidden = false;
-  history.pushState({ timer: true }, '');
+  if (!IOS) history.pushState({ timer: true }, '');
   drawTimer(); announce(true); schedule(); keepAwake();
   T.int = setInterval(tick, 100);
 }
@@ -595,11 +594,10 @@ function drawTimer() {
   const big = !simple ? `${T.i + 1}/${T.q.length}`
     : (T.w.sets > 1 ? `${i.set}/${T.w.sets} • ` : '') + `${i.cycle}/${T.w.cycles}`;
   const extra = (i.desc ? `<div>${esc(i.desc)}</div>` : '') + (IMG[i.img] ? `<img src="${IMG[i.img]}" alt="">` : '');
-  el.innerHTML = `<div class="prog"><i class="next" id="pn"></i><i id="pd"></i></div>
-    <div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
+  el.innerHTML = `<div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
       <div class="title" id="remain"></div>
       <button data-t="pause" aria-label="${T.paused ? 'Continuar' : 'Pausar'}">${icon(T.paused ? 'play' : 'pause')}</button></div>
-    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="num" id="num" role="timer"></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
+    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="prog" aria-hidden="true"><i class="next" id="pn"></i><i id="pd"></i><img id="pl" src="logo.svg" alt=""></div><div class="num" id="num" role="timer"></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
     <div class="ilist">${T.q.map((x, n) => `<div data-j="${n}" class="${n === T.i ? 'on' : ''}">${n + 1}. ${esc(label(x))}: ${val(x.secs)}</div>`).join('')}<div>Final</div></div>
     <div class="ctl"><button data-t="prev" aria-label="Anterior">${icon('prev')}</button>
       <div class="cyc">${big}</div>
@@ -615,7 +613,9 @@ function paint() {
   const text = sec >= 60 ? clock(sec) : String(sec).padStart(2, '0');
   num.textContent = text; num.classList.toggle('long', text.length > 2);
   $('#remain').textContent = clock(after + sec);
-  $('#pd').style.width = 100 * (T.all - after - T.left / 1000) / T.all + '%';
+  const pct = 100 * (T.all - after - T.left / 1000) / T.all;
+  $('#pd').style.width = pct + '%';
+  $('#pl').style.left = pct + '%'; $('#pl').style.transform = `translate(${-pct}%, -50%)`;
   $('#pn').style.width = 100 * (T.all - after) / T.all + '%';
   return i;
 }
@@ -644,7 +644,7 @@ function jump(i) {
   if (i >= T.q.length) return finish();
   T.i = Math.max(0, i);
   T.left = T.q[T.i].secs * 1000; T.end = Date.now() + T.left;
-  drawTimer(); announce(true); schedule();
+  drawTimer(); announce(false); schedule();
 }
 function setPaused(p) {
   if (!T || T.done || T.paused === p) return;
@@ -653,11 +653,11 @@ function setPaused(p) {
   T.paused = p; drawTimer(); schedule();
 }
 function finish(natural) {
-  if (!natural) { cancelSounds(); play('finish'); }
+  if (!natural) cancelSounds();
   T.done = true; clearInterval(T.int); releaseWake();
   buzz([400, 150, 400, 150, 600]); say('Entrenamiento terminado');
   const el = $('#timer');
-  el.classList.add('finished'); el.style.setProperty('--c', '#2E7D32');
+  el.classList.add('finished');
   $('.count', el).innerHTML = '<div class="completed">ENTRENAMIENTO<br>COMPLETADO</div>';
   $('.ilist .on', el)?.classList.remove('on');
   setTimeout(() => { if (!T || T.done) ac?.suspend(); }, 4000);
@@ -667,7 +667,9 @@ function endTimer() {
   clearInterval(T.int); cancelSounds(); releaseWake(); window.speechSynthesis?.cancel();
   T = null; onClose = null; ac?.suspend();
   $('#timer').hidden = true; $('#overlay').hidden = true; $('#app').inert = false; document.body.classList.remove('timing');
+  realignSoon();
 }
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let leaving = false;
 function leave() {
   leaving = true;

@@ -20,7 +20,7 @@
         const at = { cycle: c, set: s };
         push('work', w.work, Object.assign({ desc: w.workDesc, img: w.workImg }, at));
         const lastCycle = c === w.cycles, lastSet = s === w.sets;
-        const skip = lastCycle && (
+        const skip = lastCycle && w.cycles > 1 && (
           (lastSet && opts.skipLastRest) ||
           (!lastSet && w.setRest > 0 && opts.skipRestBeforeSetRest));
         if (!skip) push('rest', w.rest, Object.assign({ desc: w.restDesc, img: w.restImg }, at));

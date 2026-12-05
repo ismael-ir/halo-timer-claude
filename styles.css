@@ -135,3 +135,34 @@ main{min-height:0}
 .circle{width:44px;height:44px;border:1.5px solid #fff;border-radius:50%;display:grid;place-items:center;flex:none}
 .circle svg.i{width:22px;height:22px}
 @media (orientation:landscape){.ilist div{font-size:min(7vh,2.8vw)}}
+
+/* Colores corporativos en todas las pantallas (la barra de estado no cambia de color) */
+html{background:var(--cream)}
+#overlay{background:#e9e3d2ee}
+.sheet{box-shadow:0 8px 30px #3f613b55}
+#timer{background:var(--cream);color:var(--green-d)}
+.count::before{background-image:url(logo.svg);opacity:.13}
+.ilist div{border-bottom-color:var(--line)}
+.ilist div.on{background:var(--c);color:#fff}
+#timer.nolist{background:var(--cream)}
+@media (orientation:landscape){.ilist{border-left-color:var(--green)}}
+@media (orientation:landscape) and (max-height:600px) and (min-aspect-ratio:3/2){
+ #rotate{background:var(--cream);color:var(--green-d)}
+}
+/* Barra de progreso: el margen negativo evita que el reloj se mueva */
+.phase{margin-top:calc(-1 * min(9cqh,44px))}
+.count .prog{position:relative;top:auto;left:auto;right:auto;width:86%;height:min(9cqh,44px);flex:none}
+.prog::before,.count .prog i{content:"";position:absolute;left:0;top:calc(50% - 4px);bottom:auto;height:8px;border-radius:4px}
+.prog::before{right:0;background:#618e5b33}
+.count .prog i{background:var(--green)}
+.count .prog i.next{opacity:.35}
+.prog img{position:absolute;top:50%;left:0;height:100%;max-height:34px;padding:2px 5px;background:var(--cream);border-radius:6px;transition:left .1s linear}
+/* Logo más separado del borde superior */
+.brandbar{padding-top:calc(var(--st) + 38px)}
+/* Textos más grandes en la configuración */
+.sum{font-size:21px}
+.row h2{font-size:clamp(20px,6vw,24px);font-weight:600}
+.desc{font-size:clamp(19px,5.4vw,22px)}
+.val{font-size:36px}
+.start{font-size:23px}
+.round{width:52px;height:52px}
