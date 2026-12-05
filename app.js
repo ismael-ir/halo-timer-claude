@@ -648,17 +648,17 @@ function placeMascot() {
   /* en tabletas el botón «anterior» sigue visible: el muñeco queda por encima */
   const floor = shown ? prev.getBoundingClientRect().top - base.top - 4
     : c.bottom - base.top - parseFloat(getComputedStyle(cyc).fontSize) * .14;
-  /* Junto al reloj; si los números son muy anchos (más de un minuto), debajo de ellos. */
-  const spots = [
-    { edge: n.left - base.left, top: prog.bottom - base.top + 4 },
-    { edge: c.left - base.left, top: n.bottom - base.top - parseFloat(getComputedStyle(num).fontSize) * .1 }
-  ];
-  const width = p => Math.max(0, Math.min(p.edge - 16, (floor - p.top) * 96 / 154));
-  const best = width(spots[0]) >= width(spots[1]) ? spots[0] : spots[1];
-  const w = width(best);
-  box.style.left = (best.edge - w) / 2 + 'px';
+  /* Mismo tamaño y sitio en todas las fases: a la derecha de la isla dinámica y sin tocar el reloj. */
+  const safe = parseFloat(getComputedStyle($('#timer')).paddingLeft) || 0;
+  const w = base.height * .355 * 96 / 154;
+  /* El muñeco de pie tiene la cabeza centrada: se mueve a la izquierda para que no llegue a los números.
+     Sus brazos y piernas quedan por debajo de la isla. */
+  const standing = ['work', 'prepare'].includes(T.q[T.i].kind);
+  const left = Math.max(Math.max(safe - 5, 8) - (standing ? w * 14 / 96 : 0), 2);
+  box.style.left = left + 'px';
   box.style.width = w + 'px';
-  box.style.top = best.top + 'px';
+  box.style.height = w * 154 / 96 + 'px';
+  box.style.top = 'auto';
   box.style.bottom = base.height - floor + 'px';
 }
 window.addEventListener('resize', () => T && !T.done && setTimeout(placeMascot, 60));
