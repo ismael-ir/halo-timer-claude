@@ -788,9 +788,6 @@ window.visualViewport?.addEventListener('resize', realignSoon);
 document.addEventListener('focusout', realignSoon);
 window.matchMedia('(orientation: portrait)').addEventListener('change', () => {
   document.activeElement?.blur(); realignSoon();
-  /* fuerza a WebKit a recalcular las zonas táctiles */
-  setTimeout(() => { document.body.style.transform = 'translateZ(0)'; void document.body.offsetHeight; realign();
-    requestAnimationFrame(() => { document.body.style.transform = ''; }); }, 400);
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#overlay').hidden) closeSheet();
