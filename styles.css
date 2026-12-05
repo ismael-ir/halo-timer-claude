@@ -207,3 +207,7 @@ html{background:var(--cream)}
  #timer.finished .side-mascot{display:none}
 }
 .ilist div{font-weight:700}
+
+/* Textos fijos no seleccionables (sin menú de copiar en iOS); los campos editables sí */
+body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body input,body textarea{-webkit-user-select:text;user-select:text}
