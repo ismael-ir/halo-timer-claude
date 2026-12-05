@@ -166,3 +166,22 @@ html{background:var(--cream)}
 .val{font-size:36px}
 .start{font-size:23px}
 .round{width:52px;height:52px}
+
+/* Aviso de giro: verde con logo grande */
+@media (orientation:landscape) and (max-height:600px) and (min-aspect-ratio:3/2){
+ #rotate{background:var(--green);color:var(--cream);gap:6vh}
+ #rotate img{height:min(58vh,50vw)}
+ #rotate p{margin:0;padding:0 20px;text-align:center;font-size:clamp(20px,7.5vh,34px);font-weight:600}
+}
+/* + y − junto al tiempo, ancho fijo para 00:00 */
+.round{width:48px;height:48px}
+.step{justify-content:center;gap:6px}
+.val{width:min(124px,34vw);min-width:0;padding:0;white-space:nowrap}
+/* Reloj algo más abajo, marca de agua centrada en él */
+.count::before{content:none}
+.numwrap{position:relative;top:3cqh}
+.numwrap::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:90cqw;height:76cqh;transform:translate(-50%,-50%);background:url(logo.svg) center/contain no-repeat;opacity:.13}
+.count .prog{height:min(12cqh,54px)}
+.prog img{max-height:none;padding:0;background:none;border-radius:0}
+.biglogo{height:42cqh;max-width:80cqw;margin-bottom:6cqh}
+.count{overflow:visible}.phase{position:relative;z-index:1}

@@ -3,7 +3,7 @@ const { KINDS, build, total } = Core;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const COLORS = { prepare: '#2E7D32', work: '#C62828', rest: '#2E7D32', setrest: '#00796B', cooldown: '#2D6870' };
+const COLORS = { prepare: '#C75300', work: '#2E7D32', rest: '#1565C0', setrest: '#00796B', cooldown: '#2D6870' };
 
 /* ---------- Iconos (dibujo propio) ---------- */
 const P = {
@@ -136,7 +136,7 @@ const clock = s => {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60, z = n => String(n).padStart(2, '0');
   return (h ? h + ':' : '') + z(m) + ':' + z(x);
 };
-const val = s => S.settings.mmss ? clock(s) : String(s);
+const val = s => S.settings.mmss ? [Math.floor(s / 60), s % 60].map(n => String(n).padStart(2, '0')).join(':') : String(s);
 const dur = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 const count = n => `${n} ${n === 1 ? 'intervalo' : 'intervalos'}`;
 const summary = w => { const q = build(w, S.settings); return `${clock(total(q))} • ${count(q.length)}${w.sets > 1 ? ` • ${w.sets} series` : ''}`; };
@@ -597,8 +597,8 @@ function drawTimer() {
   el.innerHTML = `<div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
       <div class="title" id="remain"></div>
       <button data-t="pause" aria-label="${T.paused ? 'Continuar' : 'Pausar'}">${icon(T.paused ? 'play' : 'pause')}</button></div>
-    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="prog" aria-hidden="true"><i class="next" id="pn"></i><i id="pd"></i><img id="pl" src="logo.svg" alt=""></div><div class="num" id="num" role="timer"></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
-    <div class="ilist">${T.q.map((x, n) => `<div data-j="${n}" class="${n === T.i ? 'on' : ''}">${n + 1}. ${esc(label(x))}: ${val(x.secs)}</div>`).join('')}<div>Final</div></div>
+    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="prog" aria-hidden="true"><i class="next" id="pn"></i><i id="pd"></i><img id="pl" src="marcador.svg" alt=""></div><div class="numwrap"><div class="num" id="num" role="timer"></div></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
+    <div class="ilist">${T.q.map((x, n) => `<div data-j="${n}" class="${n === T.i ? 'on' : ''}">${n + 1}. ${esc(label(x))}: ${val(x.secs)}</div>`).join('')}<div data-j="${T.q.length}">Final</div></div>
     <div class="ctl"><button data-t="prev" aria-label="Anterior">${icon('prev')}</button>
       <div class="cyc">${big}</div>
       <button data-t="next" aria-label="Siguiente">${icon('next')}</button></div>`;
@@ -641,7 +641,8 @@ function tick() {
   if (sec <= S.settings.countdown && sec < T.q[T.i].secs && sec !== T.last) { T.last = sec; buzz(80); }
 }
 function jump(i) {
-  if (i >= T.q.length) return finish();
+  if (i >= T.q.length) { if (!T.done) finish(); return; }
+  if (T.done) { T.done = false; T.paused = false; T.int = setInterval(tick, 100); keepAwake(); }
   T.i = Math.max(0, i);
   T.left = T.q[T.i].secs * 1000; T.end = Date.now() + T.left;
   drawTimer(); announce(false); schedule();
@@ -658,7 +659,7 @@ function finish(natural) {
   buzz([400, 150, 400, 150, 600]); say('Entrenamiento terminado');
   const el = $('#timer');
   el.classList.add('finished');
-  $('.count', el).innerHTML = '<div class="completed">ENTRENAMIENTO<br>COMPLETADO</div>';
+  $('.count', el).innerHTML = '<img class="biglogo" src="logo.svg" alt="HALO"><div class="completed">ENTRENAMIENTO<br>COMPLETADO</div>';
   $('.ilist .on', el)?.classList.remove('on');
   setTimeout(() => { if (!T || T.done) ac?.suspend(); }, 4000);
 }
