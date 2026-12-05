@@ -597,9 +597,9 @@ function mascot(kind, paused) {
     const arm = (low, high) => limb(low, anim('d', low, high));
     art = body(32, 48, 52) + limb('M51 98L38 147') + limb('M69 98L82 147') +
       `<g>${paused ? '' : '<animateTransform attributeName="transform" type="translate" values="0 0;0 -32;0 0" dur="1.3s" repeatCount="indefinite"/>'}
-        <path d="M45 118V96Q45 87 54 87H66Q75 87 75 96V118" fill="none" stroke="#E9E3D2" stroke-width="14"/><path d="M45 118V96Q45 87 54 87H66Q75 87 75 96V118" fill="none" stroke="#3F613B" stroke-width="7"/>
+        <path d="M45 118V96Q45 87 54 87H66Q75 87 75 96V118" fill="none" stroke="#3F613B" stroke-width="7"/>
         <path d="M46 147C36 140 33 128 38 118C42 111 50 108 60 108S78 111 82 118C87 128 84 140 74 147Z" fill="#E9E3D2" stroke="#3F613B" stroke-width="4" stroke-linejoin="round"/>
-        <image href="logo.svg" x="43" y="113" width="34" height="30"/></g>` +
+        <image href="logo.svg" x="47" y="117" width="26" height="23"/></g>` +
       arm('M49 57L34 74L45 93', 'M49 57L28 62L45 61') + arm('M71 57L86 74L75 93', 'M71 57L92 62L75 61');
   } else if (kind === 'prepare') {
     const move = false;
@@ -637,12 +637,34 @@ function drawTimer() {
   list.scrollTop = on.offsetTop;
   paint();
 }
+/* Coloca el muñeco entre el borde izquierdo y el reloj/contador, desde la altura del reloj hasta abajo. */
+function placeMascot() {
+  const box = $('.side-mascot'), num = $('#num'), cyc = $('.cyc');
+  if (!box || !num || !cyc) return;
+  const text = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  const base = $('#timer').getBoundingClientRect(), n = text(num), c = text(cyc);
+  const left = (parseFloat(getComputedStyle($('#timer')).paddingLeft) || 0) + 6;
+  const prog = $('.count .prog').getBoundingClientRect(), low = base.height - 6;
+  /* Dos huecos posibles: al lado del reloj o debajo de él. Se usa el que permite el muñeco más grande. */
+  const spots = [
+    { w: Math.min(n.left, c.left) - base.left - left - 6, top: Math.max(n.top, prog.bottom + 4) - base.top },
+    { w: c.left - base.left - left - 6, top: n.bottom - base.top }
+  ];
+  const size = p => Math.min(p.w, (low - p.top) * 96 / 154);
+  const best = size(spots[0]) >= size(spots[1]) ? spots[0] : spots[1];
+  box.style.left = left + 'px';
+  box.style.width = Math.max(0, best.w) + 'px';
+  box.style.top = best.top + 'px';
+  box.style.bottom = '6px';
+}
+window.addEventListener('resize', () => T && !T.done && setTimeout(placeMascot, 60));
 function paint() {
   const i = T.q[T.i], sec = Math.ceil(T.left / 1000);
   const after = total(T.q.slice(T.i + 1));
   const num = $('#num');
   const text = sec >= 60 ? clock(sec) : String(sec).padStart(2, '0');
   num.textContent = text; num.classList.toggle('long', text.length > 2);
+  placeMascot();
   $('#remain').textContent = clock(after + sec);
   const pct = 100 * (T.all - after - T.left / 1000) / T.all;
   $('#pd').style.width = pct + '%';
