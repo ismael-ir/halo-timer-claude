@@ -185,3 +185,11 @@ html{background:var(--cream)}
 .prog img{max-height:none;padding:0;background:none;border-radius:0}
 .biglogo{height:42cqh;max-width:80cqw;margin-bottom:6cqh}
 .count{overflow:visible}.phase{position:relative;z-index:1}
+
+/* Muñeco: debajo del reloj en vertical, a su lado en horizontal */
+.mascot{height:min(24cqh,130px);flex:none;margin-top:3cqh;overflow:visible}
+@media (orientation:portrait){#timer:not(.nolist){grid-template-rows:auto minmax(0,2.1fr) minmax(0,1fr) auto}}
+@media (orientation:landscape){.mascot{position:absolute;right:2cqw;bottom:2cqh;height:46cqh;max-width:19cqw;margin:0}}
+/* Tiempo total algo más pequeño */
+#timer .title{font-size:clamp(26px,7.8vw,46px)}
+@media (orientation:landscape){#timer .title{font-size:min(10vh,46px)}}

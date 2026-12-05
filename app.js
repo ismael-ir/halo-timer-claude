@@ -3,7 +3,7 @@ const { KINDS, build, total } = Core;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const COLORS = { prepare: '#C75300', work: '#2E7D32', rest: '#1565C0', setrest: '#00796B', cooldown: '#2D6870' };
+const COLORS = { prepare: '#9A7424', work: '#618E5B', rest: '#46707E', setrest: '#9C5B45', cooldown: '#75607A' };
 
 /* ---------- Iconos (dibujo propio) ---------- */
 const P = {
@@ -586,6 +586,26 @@ function startTimer(w) {
   drawTimer(); announce(true); schedule(); keepAwake();
   T.int = setInterval(tick, 100);
 }
+/* Muñeco propio: levanta HALO (trabajo), lo sostiene (preparación) o se sienta encima (descansos). */
+function mascot(kind, paused) {
+  const box = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#E9E3D2" stroke="#3F613B" stroke-width="3.5"/><image href="logo.svg" x="${x + 6}" y="${y + 5}" width="${w - 12}" height="${h - 10}"/>`;
+  const limb = (d, extra = '') => `<path d="${d}" fill="none" stroke="#618E5B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">${extra}</path>`;
+  const body = (head, top, h) => `<circle cx="60" cy="${head}" r="12"/><rect x="46" y="${top}" width="28" height="${h}" rx="7"/>`;
+  let art;
+  if (kind === 'work' || kind === 'prepare') {
+    const move = kind === 'work' && !paused;
+    const anim = (attr, a, b) => move ? `<animate attributeName="${attr}" values="${a};${b};${a}" dur="1.2s" repeatCount="indefinite"/>` : '';
+    const arm = (up, down) => limb(up, anim('d', up, down));
+    art = body(74, 90, 34) + limb('M52 120V147') + limb('M68 120V147') +
+      arm('M50 96L32 74L34 40', 'M50 96L28 90L34 58') + arm('M70 96L88 74L86 40', 'M70 96L92 90L86 58') +
+      `<g>${move ? '<animateTransform attributeName="transform" type="translate" values="0 0;0 18;0 0" dur="1.2s" repeatCount="indefinite"/>' : ''}${box(30, 4, 60, 36)}</g>`;
+  } else {
+    art = box(18, 100, 54, 50) + '<circle cx="44" cy="36" r="12"/>' +
+      '<rect x="32" y="52" width="24" height="48" rx="9"/>' +
+      limb('M46 93H92V145H102') + limb('M46 62L60 80L80 86');
+  }
+  return `<svg class="mascot" viewBox="0 0 120 154" fill="#618E5B" aria-hidden="true">${art}</svg>`;
+}
 function drawTimer() {
   const el = $('#timer'), i = T.q[T.i];
   el.className = S.settings.showList ? '' : 'nolist';
@@ -597,11 +617,12 @@ function drawTimer() {
   el.innerHTML = `<div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
       <div class="title" id="remain"></div>
       <button data-t="pause" aria-label="${T.paused ? 'Continuar' : 'Pausar'}">${icon(T.paused ? 'play' : 'pause')}</button></div>
-    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="prog" aria-hidden="true"><i class="next" id="pn"></i><i id="pd"></i><img id="pl" src="marcador.svg" alt=""></div><div class="numwrap"><div class="num" id="num" role="timer"></div></div>${extra ? `<div class="extra">${extra}</div>` : ''}</div>
+    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="prog" aria-hidden="true"><i class="next" id="pn"></i><i id="pd"></i><img id="pl" src="marcador.svg" alt=""></div><div class="numwrap"><div class="num" id="num" role="timer"></div></div>${IMG[i.img] ? '' : mascot(i.kind, T.paused)}${extra ? `<div class="extra">${extra}</div>` : ''}</div>
     <div class="ilist">${T.q.map((x, n) => `<div data-j="${n}" class="${n === T.i ? 'on' : ''}">${n + 1}. ${esc(label(x))}: ${val(x.secs)}</div>`).join('')}<div data-j="${T.q.length}">Final</div></div>
     <div class="ctl"><button data-t="prev" aria-label="Anterior">${icon('prev')}</button>
       <div class="cyc">${big}</div>
       <button data-t="next" aria-label="Siguiente">${icon('next')}</button></div>`;
+  if (T.prog) $('.prog', el).replaceWith(T.prog); else T.prog = $('.prog', el);
   const list = $('.ilist', el), on = $('.ilist .on', el);
   list.scrollTop = on.offsetTop;
   paint();
