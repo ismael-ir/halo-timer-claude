@@ -592,8 +592,17 @@ function mascot(kind, paused) {
   const limb = (d, extra = '') => `<path d="${d}" fill="none" stroke="#618E5B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">${extra}</path>`;
   const body = (head, top, h) => `<circle cx="60" cy="${head}" r="12"/><rect x="46" y="${top}" width="28" height="${h}" rx="7"/>`;
   let art;
-  if (kind === 'work' || kind === 'prepare') {
-    const move = kind === 'work' && !paused;
+  if (kind === 'work') {
+    const anim = (attr, a, b) => paused ? '' : `<animate attributeName="${attr}" values="${a};${b};${a}" dur="1.3s" repeatCount="indefinite"/>`;
+    const arm = (low, high) => limb(low, anim('d', low, high));
+    art = body(32, 48, 52) + limb('M51 98L38 147') + limb('M69 98L82 147') +
+      `<g>${paused ? '' : '<animateTransform attributeName="transform" type="translate" values="0 0;0 -32;0 0" dur="1.3s" repeatCount="indefinite"/>'}
+        <path d="M45 118V96Q45 87 54 87H66Q75 87 75 96V118" fill="none" stroke="#E9E3D2" stroke-width="14"/><path d="M45 118V96Q45 87 54 87H66Q75 87 75 96V118" fill="none" stroke="#3F613B" stroke-width="7"/>
+        <path d="M46 147C36 140 33 128 38 118C42 111 50 108 60 108S78 111 82 118C87 128 84 140 74 147Z" fill="#E9E3D2" stroke="#3F613B" stroke-width="4" stroke-linejoin="round"/>
+        <image href="logo.svg" x="43" y="113" width="34" height="30"/></g>` +
+      arm('M49 57L34 74L45 93', 'M49 57L28 62L45 61') + arm('M71 57L86 74L75 93', 'M71 57L92 62L75 61');
+  } else if (kind === 'prepare') {
+    const move = false;
     const anim = (attr, a, b) => move ? `<animate attributeName="${attr}" values="${a};${b};${a}" dur="1.2s" repeatCount="indefinite"/>` : '';
     const arm = (up, down) => limb(up, anim('d', up, down));
     art = body(74, 90, 34) + limb('M52 120V147') + limb('M68 120V147') +
@@ -604,11 +613,11 @@ function mascot(kind, paused) {
       '<rect x="32" y="52" width="24" height="48" rx="9"/>' +
       limb('M46 93H92V145H102') + limb('M46 62L60 80L80 86');
   }
-  return `<svg class="mascot" viewBox="0 0 120 154" fill="#618E5B" aria-hidden="true">${art}</svg>`;
+  return `<svg class="mascot" viewBox="14 0 96 154" preserveAspectRatio="xMidYMax meet" fill="#618E5B" aria-hidden="true">${art}</svg>`;
 }
 function drawTimer() {
   const el = $('#timer'), i = T.q[T.i];
-  el.className = S.settings.showList ? '' : 'nolist';
+  el.className = (S.settings.showList ? '' : 'nolist') + (IMG[i.img] ? '' : ' has-mascot');
   el.style.setProperty('--c', COLORS[i.kind]);
   const simple = T.w.type === 'simple';
   const big = !simple ? `${T.i + 1}/${T.q.length}`
@@ -617,7 +626,8 @@ function drawTimer() {
   el.innerHTML = `<div class="thead"><button data-t="exit" aria-label="Salir">${icon('back')}</button>
       <div class="title" id="remain"></div>
       <button data-t="pause" aria-label="${T.paused ? 'Continuar' : 'Pausar'}">${icon(T.paused ? 'play' : 'pause')}</button></div>
-    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="prog" aria-hidden="true"><i class="next" id="pn"></i><i id="pd"></i><img id="pl" src="marcador.svg" alt=""></div><div class="numwrap"><div class="num" id="num" role="timer"></div></div>${IMG[i.img] ? '' : mascot(i.kind, T.paused)}${extra ? `<div class="extra">${extra}</div>` : ''}</div>
+    <div class="count${extra ? ' has-extra' : ''}"><div class="phase">${esc(label(i))}</div><div class="prog" aria-hidden="true"><i class="next" id="pn"></i><i id="pd"></i></div><div class="numwrap"><div class="num" id="num" role="timer"></div></div>${IMG[i.img] ? '' : mascot(i.kind, T.paused)}${extra ? `<div class="extra">${extra}</div>` : ''}</div>
+    ${IMG[i.img] ? '' : `<div class="side-mascot">${mascot(i.kind, T.paused)}</div>`}
     <div class="ilist">${T.q.map((x, n) => `<div data-j="${n}" class="${n === T.i ? 'on' : ''}">${n + 1}. ${esc(label(x))}: ${val(x.secs)}</div>`).join('')}<div data-j="${T.q.length}">Final</div></div>
     <div class="ctl"><button data-t="prev" aria-label="Anterior">${icon('prev')}</button>
       <div class="cyc">${big}</div>
@@ -636,7 +646,6 @@ function paint() {
   $('#remain').textContent = clock(after + sec);
   const pct = 100 * (T.all - after - T.left / 1000) / T.all;
   $('#pd').style.width = pct + '%';
-  $('#pl').style.left = pct + '%'; $('#pl').style.transform = `translate(${-pct}%, -50%)`;
   $('#pn').style.width = 100 * (T.all - after) / T.all + '%';
   return i;
 }
